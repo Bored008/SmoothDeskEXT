@@ -364,7 +364,7 @@ pub fn download_wallpaper(link: &Link, id: String, url: String) {
     thread("wallhaven-dl", move || {
         let Ok(bytes) = os::web::fetch(&url, 20 << 20, |_| {}) else { return };
         let Some(home) = std::env::var_os("USERPROFILE") else { return };
-        let dir = PathBuf::from(home).join(r"Pictures\Wallpapers");
+        let dir = std::path::PathBuf::from(home).join(r"Pictures\Wallpapers");
         let _ = std::fs::create_dir_all(&dir);
         let ext = url.rsplit('.').next().filter(|e| matches!(*e, "jpg" | "jpeg" | "png" | "webp")).unwrap_or("jpg");
         let path = dir.join(format!("wallhaven-{id}.{ext}"));
