@@ -330,7 +330,7 @@ pub fn wallhaven(link: &Link, query: String, sort: &str, page: u32, append: bool
     thread("wallhaven", move || {
         let q = query.trim();
         let sorting = if q.is_empty() { sort.as_str() } else { "relevance" };
-        let mut url = format!("https://wallhaven.cc/api/v1/search?sorting={sorting}&purity=100&page={page}");
+        let mut url = format!("https://wallhaven.cc/api/v1/search?sorting={sorting}&purity=100&ratios=16x9,16x10,21x9&page={page}");
         if !q.is_empty() {
             url.push_str("&q=");
             url.push_str(&smooth_core::search::encode(q));
@@ -344,7 +344,9 @@ pub fn wallhaven(link: &Link, query: String, sort: &str, page: u32, append: bool
                     .as_array()?
                     .iter()
                     .filter_map(|e| {
-                        Some(WallItem { id: e.get("id")?.as_str()?.to_string(), thumb: e.get("thumbs")?.get("small")?.as_str()?.to_string(), url: e.get("path")?.as_str()?.to_string() })
+                        let w = e.get("dimension_x").and_then(|n| n.as_u64()).unwrap_or(1);
+                        let h = e.get("dimension_y").and_then(|n| n.as_u64()).unwrap_or(0);
+                        (w >= h).then(|| Some(WallItem { id: e.get("id")?.as_str()?.to_string(), thumb: e.get("thumbs")?.get("small")?.as_str()?.to_string(), url: e.get("path")?.as_str()?.to_string() })).flatten()
                     })
                     .collect();
                 let cur = v.get("meta").and_then(|m| m.get("current_page")).and_then(|n| n.as_u64()).unwrap_or(page as u64);
