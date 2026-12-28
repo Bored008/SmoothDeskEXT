@@ -28,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup update stable --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked -p smooth-shell
       - run: target\release\smooth-desktop.exe --version
       - name: Publish smooth-desktop.exe to rolling dev-build release
