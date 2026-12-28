@@ -316,7 +316,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps],
+            order: vec![Pill, Apps, Status, ShowDesktop, Wallpaper],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -463,8 +463,8 @@ mod tests {
         c.bar.pins = Some(vec!["a".into()]);
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
-        assert!(!c.bar.order.contains(&Island::ShowDesktop));
-        c.bar.order.push(Island::ShowDesktop);
+        assert!(c.bar.order.contains(&Island::ShowDesktop));
+        c.bar.order.push(Island::Tray);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 

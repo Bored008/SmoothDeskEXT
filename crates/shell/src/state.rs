@@ -111,6 +111,31 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    Wallhaven,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WallTab {
+    #[default]
+    Local,
+    Wallhaven,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WallSort {
+    #[default]
+    Toplist,
+    Latest,
+    Hot,
+}
+impl WallSort {
+    pub fn param(self) -> &'static str {
+        match self {
+            WallSort::Toplist => "toplist",
+            WallSort::Latest => "date_added",
+            WallSort::Hot => "hot",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -214,6 +239,10 @@ pub enum Act {
     Tray(usize),
     TrayMenu(usize),
     Wallpaper(String),
+    WallhavenSet(String, String),
+    WallTab(WallTab),
+    WallSort(WallSort),
+    WallMore,
     ScreenDay(i64),
     Url(String),
     /// A line as for the Run window, and whether as administrator.
@@ -388,6 +417,12 @@ pub struct State {
     pub github: Vec<(Date, u8, u32)>,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
+    pub wallhaven: Vec<crate::jobs::WallItem>,
+    pub wall_tab: WallTab,
+    pub wall_sort: WallSort,
+    pub wall_page: u32,
+    pub wall_loading: bool,
+    pub wall_more: bool,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
 
@@ -481,6 +516,12 @@ impl State {
             github: vec![],
             wallpaper: None,
             wallpapers: vec![],
+            wallhaven: vec![],
+            wall_tab: WallTab::Local,
+            wall_sort: WallSort::Toplist,
+            wall_page: 1,
+            wall_loading: false,
+            wall_more: true,
             recent: vec![],
             timer: None,
             tab: Tab::Stash,

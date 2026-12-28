@@ -157,7 +157,7 @@ pub fn start(post: Post<Event>, dismissed: PathBuf) -> Sender<Cmd> {
         loop {
             // The change event only works for packaged apps, so look every now and then. Every notification
             // there is costs several calls into another process, so ask first whether anything was written.
-            match rx.recv_timeout(Duration::from_millis(1500)) {
+            match rx.recv_timeout(Duration::from_millis(4000)) {
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
                     gone.add(last.iter().filter(|n| n.id == id).map(|n| (n.id, n.at)));

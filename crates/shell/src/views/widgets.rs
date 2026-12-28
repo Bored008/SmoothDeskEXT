@@ -142,10 +142,33 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
             a.cut_top(4.0);
+            let tabs = [
+                ("Local".to_string(), st.wall_tab == WallTab::Local, Act::WallTab(WallTab::Local)),
+                ("Wallhaven".to_string(), st.wall_tab == WallTab::Wallhaven, Act::WallTab(WallTab::Wallhaven)),
+            ];
+            ui.segments(a.cut_top(30.0), &tabs);
+            a.cut_top(8.0);
             let foot = a.cut_bottom(34.0);
             a.cut_bottom(10.0);
             ui.button(foot, None, tr("Personalisation"), Kind::Normal, Act::Url("ms-settings:personalization-background".into()));
-            ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 88.0));
+            let body_h = match st.wall_tab {
+                WallTab::Local => st.wallpapers.len().div_ceil(3) as f32 * 88.0,
+                WallTab::Wallhaven => {
+                    let sorts = [
+                        ("Toplist".to_string(), st.wall_sort == WallSort::Toplist, Act::WallSort(WallSort::Toplist)),
+                        ("New".to_string(), st.wall_sort == WallSort::Latest, Act::WallSort(WallSort::Latest)),
+                        ("Hot".to_string(), st.wall_sort == WallSort::Hot, Act::WallSort(WallSort::Hot)),
+                    ];
+                    ui.segments(a.cut_top(26.0), &sorts);
+                    a.cut_top(8.0);
+                    ui.field(a.cut_top(32.0), Field::Wallhaven, "Search Wallhaven", Some(g::SEARCH), 13.0);
+                    a.cut_top(8.0);
+                    let grid_h = st.wallhaven.len().div_ceil(3) as f32 * 88.0;
+                    let more_h = if st.wall_more || st.wall_loading { 40.0 } else { 0.0 };
+                    grid_h + more_h
+                }
+            };
+            ui.out.body = Some((a, body_h));
         }
         Island::Apps => {
             let tasks = st.tasks_on(ui.ctx.monitor);
@@ -423,15 +446,37 @@ pub fn body(ui: &mut Ui, w: &What) {
     if *w != What::Widget(Island::Wallpaper) {
         return;
     }
-    for row in st.wallpapers.chunks(3) {
-        for (p, r) in row.iter().zip(a.cut_top(88.0).columns(3, 8.0)) {
-            let r = rect(r.x, r.y, r.w, r.h - 8.0);
-            match st.icon(&format!("wall:{p}")) {
-                Some(b) => ui.p.image(&b, r, 12.0, 1.0),
-                None => ui.p.fill(r, 12.0, ui.c.card),
+    match st.wall_tab {
+        WallTab::Local => {
+            for row in st.wallpapers.chunks(3) {
+                for (p, r) in row.iter().zip(a.cut_top(88.0).columns(3, 8.0)) {
+                    let r = rect(r.x, r.y, r.w, r.h - 8.0);
+                    match st.icon(&format!("wall:{p}")) {
+                        Some(b) => ui.p.image(&b, r, 12.0, 1.0),
+                        None => ui.p.fill(r, 12.0, ui.c.card),
+                    }
+                    let name = smooth_platform::util::file_stem(p);
+                    ui.spot(r, &name, 12.0, Act::Wallpaper(p.clone()));
+                }
             }
-            let name = smooth_platform::util::file_stem(p);
-            ui.spot(r, &name, 12.0, Act::Wallpaper(p.clone()));
+        }
+        WallTab::Wallhaven => {
+            for row in st.wallhaven.chunks(3) {
+                for (item, r) in row.iter().zip(a.cut_top(88.0).columns(3, 8.0)) {
+                    let r = rect(r.x, r.y, r.w, r.h - 8.0);
+                    match st.icon(&format!("wallurl:{}", item.thumb)) {
+                        Some(b) => ui.p.image(&b, r, 12.0, 1.0),
+                        None => ui.p.fill(r, 12.0, ui.c.card),
+                    }
+                    ui.spot(r, &format!("Wallhaven {}", item.id), 12.0, Act::WallhavenSet(item.id.clone(), item.url.clone()));
+                }
+            }
+            if st.wall_loading {
+                ui.center("Loading…", a.cut_top(34.0), 12.0, 500, ui.c.dim);
+            } else if st.wall_more {
+                a.cut_top(4.0);
+                ui.button(a.cut_top(32.0), None, "Load more", Kind::Normal, Act::WallMore);
+            }
         }
     }
 }

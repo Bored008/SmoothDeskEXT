@@ -67,6 +67,7 @@ pub enum Tick {
     Apps,
     Files,
     Towns,
+    Wallhaven,
     Rescan,
     Weather,
     Calendars,
@@ -677,6 +678,13 @@ impl App {
                     jobs::towns(&self.link, &q);
                 }
             }
+            Tick::Wallhaven => {
+                self.st.wall_page = 1;
+                self.st.wall_more = true;
+                self.st.wall_loading = true;
+                jobs::wallhaven(&self.link, self.st.draft(Field::Wallhaven).to_string(), self.st.wall_sort.param(), 1, false);
+                self.dirty |= topic::WALL;
+            }
             Tick::Rescan => {
                 let cmd = match self.panel() {
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
@@ -1198,6 +1206,20 @@ impl App {
             }
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
+                self.dirty |= topic::WALL;
+            }
+            Msg::Wallhaven(v, append, has_more) => {
+                st.wall_loading = false;
+                st.wall_more = has_more;
+                if append {
+                    for item in v {
+                        if !st.wallhaven.iter().any(|w| w.id == item.id) {
+                            st.wallhaven.push(item);
+                        }
+                    }
+                } else {
+                    st.wallhaven = v;
+                }
                 self.dirty |= topic::WALL;
             }
             Msg::ChosenIcon(id, path) => self.set(move |c| {
@@ -1869,7 +1891,13 @@ impl App {
                     _ => {}
                 }
             }
-            What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
+            What::Widget(Island::Wallpaper) => {
+                jobs::wallpapers(&self.link);
+                if self.st.wall_tab == WallTab::Wallhaven && self.st.wallhaven.is_empty() && !self.st.wall_loading {
+                    self.st.wall_loading = true;
+                    jobs::wallhaven(&self.link, self.st.draft(Field::Wallhaven).to_string(), self.st.wall_sort.param(), 1, false);
+                }
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();

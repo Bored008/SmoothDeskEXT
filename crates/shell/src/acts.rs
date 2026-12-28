@@ -377,6 +377,35 @@ impl App {
             Act::Wallpaper(p) => util::thread("set wallpaper", move || {
                 wallpaper::set(&p);
             }),
+            Act::WallhavenSet(id, url) => crate::jobs::download_wallpaper(&self.link, id, url),
+            Act::WallTab(tab) => {
+                self.st.wall_tab = tab;
+                if tab == WallTab::Wallhaven && self.st.wallhaven.is_empty() && !self.st.wall_loading {
+                    self.st.wall_loading = true;
+                    self.st.wall_page = 1;
+                    crate::jobs::wallhaven(&self.link, self.st.draft(Field::Wallhaven).to_string(), self.st.wall_sort.param(), 1, false);
+                }
+                self.dirty |= topic::WALL;
+            }
+            Act::WallSort(sort) => {
+                if self.st.wall_sort != sort {
+                    self.st.wall_sort = sort;
+                    self.st.wall_page = 1;
+                    self.st.wall_more = true;
+                    self.st.wall_loading = true;
+                    self.st.wallhaven.clear();
+                    crate::jobs::wallhaven(&self.link, self.st.draft(Field::Wallhaven).to_string(), sort.param(), 1, false);
+                    self.dirty |= topic::WALL;
+                }
+            }
+            Act::WallMore => {
+                if !self.st.wall_loading && self.st.wall_more {
+                    self.st.wall_page += 1;
+                    self.st.wall_loading = true;
+                    crate::jobs::wallhaven(&self.link, self.st.draft(Field::Wallhaven).to_string(), self.st.wall_sort.param(), self.st.wall_page, true);
+                    self.dirty |= topic::WALL;
+                }
+            }
             Act::ScreenDay(d) => {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
@@ -613,7 +642,7 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Search | Field::Filter | Field::Clips => {}
+            Field::Search | Field::Filter | Field::Clips | Field::Wallhaven => {}
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.

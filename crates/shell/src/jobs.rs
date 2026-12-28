@@ -66,6 +66,7 @@ pub enum Msg {
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
+    Wallhaven(Vec<WallItem>, bool, bool),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
@@ -108,7 +109,7 @@ pub struct Loader(Arc<(Mutex<Vec<(String, Option<isize>)>>, Condvar)>);
 impl Loader {
     pub fn new(link: &Link) -> Loader {
         let all = Arc::new((Mutex::new(vec![]), Condvar::new()));
-        for _ in 0..4 {
+        for _ in 0..2 {
             let (all, link) = (all.clone(), link.clone());
             thread("pictures", move || loop {
                 let mut list = all.1.wait_while(all.0.lock().unwrap(), |l: &mut Vec<(String, Option<isize>)>| l.is_empty()).unwrap();
@@ -311,6 +312,67 @@ pub fn recent(link: &Link) {
 pub fn wallpapers(link: &Link) {
     let link = link.clone();
     thread("wallpapers", move || link.send(Msg::Wallpapers(os::wallpaper::choices(60))));
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WallItem {
+    pub id: String,
+    pub thumb: String,
+    pub url: String,
+}
+
+static WALLHAVEN: AtomicU64 = AtomicU64::new(0);
+
+pub fn wallhaven(link: &Link, query: String, sort: &str, page: u32, append: bool) {
+    let link = link.clone();
+    let sort = sort.to_string();
+    let turn = WALLHAVEN.fetch_add(1, SeqCst) + 1;
+    thread("wallhaven", move || {
+        let q = query.trim();
+        let sorting = if q.is_empty() { sort.as_str() } else { "relevance" };
+        let mut url = format!("https://wallhaven.cc/api/v1/search?sorting={sorting}&purity=100&page={page}");
+        if !q.is_empty() {
+            url.push_str("&q=");
+            url.push_str(&smooth_core::search::encode(q));
+        }
+        let (items, has_more) = os::web::get(&url)
+            .ok()
+            .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
+            .and_then(|v| {
+                let items: Vec<WallItem> = v
+                    .get("data")?
+                    .as_array()?
+                    .iter()
+                    .filter_map(|e| {
+                        Some(WallItem { id: e.get("id")?.as_str()?.to_string(), thumb: e.get("thumbs")?.get("small")?.as_str()?.to_string(), url: e.get("path")?.as_str()?.to_string() })
+                    })
+                    .collect();
+                let cur = v.get("meta").and_then(|m| m.get("current_page")).and_then(|n| n.as_u64()).unwrap_or(page as u64);
+                let last = v.get("meta").and_then(|m| m.get("last_page")).and_then(|n| n.as_u64()).unwrap_or(cur);
+                let more = !items.is_empty() && cur < last;
+                Some((items, more))
+            })
+            .unwrap_or_default();
+        if WALLHAVEN.load(SeqCst) == turn {
+            link.send(Msg::Wallhaven(items, append, has_more));
+        }
+    });
+}
+
+pub fn download_wallpaper(link: &Link, id: String, url: String) {
+    let link = link.clone();
+    thread("wallhaven-dl", move || {
+        let Ok(bytes) = os::web::fetch(&url, 20 << 20, |_| {}) else { return };
+        let Some(home) = std::env::var_os("USERPROFILE") else { return };
+        let dir = PathBuf::from(home).join(r"Pictures\Wallpapers");
+        let _ = std::fs::create_dir_all(&dir);
+        let ext = url.rsplit('.').next().filter(|e| matches!(*e, "jpg" | "jpeg" | "png" | "webp")).unwrap_or("jpg");
+        let path = dir.join(format!("wallhaven-{id}.{ext}"));
+        if smooth_core::store::write_atomic(&path, &bytes).is_ok() {
+            let _ = os::wallpaper::set(&path.to_string_lossy());
+            link.send(Msg::Wallpapers(os::wallpaper::choices(60)));
+        }
+    });
 }
 
 static QUERY: AtomicU64 = AtomicU64::new(0);

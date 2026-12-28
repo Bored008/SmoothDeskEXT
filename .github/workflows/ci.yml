@@ -17,7 +17,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup update stable --no-self-update && rustup default stable
-      # What does not need a desktop with a taskbar.
       - run: cargo test --locked -p smooth-core -p smooth-motion -p smooth-shapes -p winrust-common
-      - run: cargo build --profile fast --locked -p smooth-shell
-      - run: target\fast\smooth-desktop.exe --version
+
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: cargo build --release --locked -p smooth-shell
+      - run: target\release\smooth-desktop.exe --version
+      - name: Publish smooth-desktop.exe to rolling dev-build release
+        shell: bash
+        run: |
+          TAG="dev-build"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          NOTES="Automated CI build from ${GITHUB_HEAD_REF:-$GITHUB_REF_NAME} (${SHORT_SHA})."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Dev Build ($SHORT_SHA)" --notes "$NOTES" --prerelease
+            gh release upload "$TAG" target/release/smooth-desktop.exe --clobber
+          else
+            gh release create "$TAG" target/release/smooth-desktop.exe --target "$GITHUB_SHA" --title "Dev Build ($SHORT_SHA)" --notes "$NOTES" --prerelease --latest=false
+          fi
