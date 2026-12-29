@@ -162,10 +162,39 @@ impl Wlan {
             Ok(out)
         }
     }
+    /// Saved Wi-Fi profiles work even when Windows denies live scanning without Location permission.
+    fn saved_profiles(&self, connected_name: &str) -> Vec<Wifi> {
+        unsafe {
+            let mut l = std::ptr::null_mut();
+            if WlanGetProfileList(self.handle, &self.interface, None, &mut l) != 0 || l.is_null() {
+                return vec![];
+            }
+            let items = std::slice::from_raw_parts((*l).ProfileInfo.as_ptr(), (*l).dwNumberOfItems as usize);
+            let mut out: Vec<Wifi> = items
+                .iter()
+                .filter_map(|p| {
+                    let name = crate::util::text(&p.strProfileName);
+                    if name.is_empty() {
+                        return None;
+                    }
+                    let connected = !connected_name.is_empty() && name.eq_ignore_ascii_case(connected_name);
+                    Some(Wifi { ssid: name.clone(), signal: if connected { 80 } else { 50 }, secure: true, known: true, connected, profile: name })
+                })
+                .collect();
+            WlanFreeMemory(l as _);
+            out.sort_by_key(|w| (!w.connected, w.ssid.to_lowercase()));
+            out
+        }
+    }
     fn read(&self, net: &mut Net) {
         match self.list() {
             Ok(l) => (net.networks, net.blocked) = (l, false),
-            Err(e) => net.blocked = e == ERROR_ACCESS_DENIED.0,
+            Err(e) => {
+                net.blocked = e == ERROR_ACCESS_DENIED.0;
+                if net.blocked {
+                    net.networks = self.saved_profiles(&net.name);
+                }
+            }
         }
     }
     fn list(&self) -> std::result::Result<Vec<Wifi>, u32> {
@@ -173,7 +202,18 @@ impl Wlan {
     }
     /// `Some(forget_on_fail)` when a connection attempt started.
     fn connect(&self, ssid: &str, password: Option<&str>) -> Option<bool> {
-        let entries = self.entries().unwrap_or_default();
+        let entries = match self.entries() {
+            Ok(e) => e,
+            Err(e) if e == ERROR_ACCESS_DENIED.0 && password.is_none() => {
+                // Connect directly using saved profile when Location permission blocks scanning.
+                let profiles = self.saved_profiles("");
+                let p = profiles.iter().find(|w| w.ssid == ssid || w.profile == ssid)?;
+                let name = HSTRING::from(p.profile.as_str());
+                let c = WLAN_CONNECTION_PARAMETERS { wlanConnectionMode: wlan_connection_mode_profile, strProfile: PCWSTR(name.as_ptr()), dot11BssType: dot11_BSS_type_any, ..Default::default() };
+                return (unsafe { WlanConnect(self.handle, &self.interface, &c, None) } == 0).then_some(false);
+            }
+            Err(_) => return None,
+        };
         // Gone since the list was shown.
         let e = entries.iter().find(|e| e.wifi.ssid == ssid)?;
         let save = |xml: String, replace: bool| unsafe {
