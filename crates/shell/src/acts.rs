@@ -144,6 +144,13 @@ impl App {
 
             Act::OpenPlayer => self.open_player(),
             Act::Media(c) => {
+                let smooth_music = self.st.track.as_ref().is_some_and(|t| t.app == "SmoothMusic");
+                if smooth_music {
+                    if c == media::Cmd::Toggle {
+                        crate::jobs::music_cmd(&self.link, "pause");
+                    }
+                    return;
+                }
                 if c == media::Cmd::Toggle {
                     // Do not wait for the player to answer.
                     if let Some(t) = &mut self.st.track {
@@ -405,6 +412,7 @@ impl App {
             Act::CleanTemp => crate::jobs::clean_temp(&self.link),
             Act::MusicPlay(q) => crate::jobs::music_play(&self.link, q),
             Act::MusicCmd(cmd) => crate::jobs::music_cmd(&self.link, cmd),
+            Act::MusicStop => crate::jobs::music_cmd(&self.link, "stop"),
             Act::MusicCheck => crate::jobs::check_music_deps(&self.link),
             Act::MusicInstall => crate::jobs::install_music_deps(&self.link),
             Act::TossWindow(h) => smooth_platform::wins::toss_next(h),
