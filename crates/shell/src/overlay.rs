@@ -54,7 +54,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
     if st.cfg.bar.floating_panels {
         None
     } else {
-        panel_owner(w)
+        panel_owner(w).filter(|o| st.cfg.bar.order.contains(o))
     }
 }
 
