@@ -39,6 +39,10 @@ choice!(
 );
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
+choice!(
+    /// Visual style for companion apps (File Manager & Task Manager).
+    PartsStyle { Default, Glass, Sakura, Lagoon, Ruby }
+);
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
@@ -170,6 +174,7 @@ pub struct Look {
     pub font: String,
     pub style: MotionStyle,
     pub speed: MotionSpeed,
+    pub parts: PartsStyle,
     pub marquee: bool,
     pub album_colour: bool,
 }
@@ -313,6 +318,7 @@ impl Default for Look {
             font: String::new(),
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
+            parts: PartsStyle::Default,
             marquee: true,
             album_colour: true,
         }
