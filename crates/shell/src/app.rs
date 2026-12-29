@@ -1221,7 +1221,7 @@ impl App {
             Msg::Lyrics(key, lines) => {
                 st.lyrics_key = key;
                 st.lyrics = lines;
-                self.dirty |= topic::HOME;
+                self.dirty |= topic::MEDIA;
             }
             Msg::Wallhaven(v, append, has_more) => {
                 st.wall_loading = false;

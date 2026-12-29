@@ -410,7 +410,7 @@ impl App {
                         }
                     }
                 }
-                self.dirty |= topic::HOME;
+                self.dirty |= topic::MEDIA;
             }
             Act::WallMore => {
                 if !self.st.wall_loading && self.st.wall_more {
