@@ -254,11 +254,11 @@ impl BarViz {
                         pills.iter().map(|p| p.0.bottom()).reduce(f32::max).unwrap_or(0.0) + 3.0 * scale
                     };
                     let span_w = (right - left).max(40.0);
-                    let count = ((span_w / (11.0 * scale)).round() as usize).clamp(10, 48);
+                    let count = ((span_w / (8.5 * scale)).round() as usize).clamp(14, 64);
                     let step = span_w / count as f32;
-                    let bw = (step * 0.56).round().max(2.0 * scale);
-                    let max_h = 18.0 * scale;
-                    let min_h = 2.5 * scale;
+                    let bw = (step * 0.34).round().clamp(2.0 * scale, 3.2 * scale);
+                    let max_h = 22.0 * scale;
+                    let min_h = 3.0 * scale;
                     for i in 0..count {
                         // Mirror bands symmetrically from center outward.
                         let dist = ((i as f32 + 0.5) / count as f32 - 0.5).abs() * 2.0;
