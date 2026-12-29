@@ -49,6 +49,9 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
+                if w == What::Settings(Page::Home) && self.st.music_deps.is_none() {
+                    crate::jobs::check_music_deps(&self.link);
+                }
                 let from = matches!(w, What::Windows(_)).then_some(at.from);
                 self.open(w, Some(at.monitor), from)
             }
@@ -400,6 +403,10 @@ impl App {
             }
             Act::Ocr => crate::jobs::ocr_clipboard(&self.link),
             Act::CleanTemp => crate::jobs::clean_temp(&self.link),
+            Act::MusicPlay(q) => crate::jobs::music_play(&self.link, q),
+            Act::MusicCmd(cmd) => crate::jobs::music_cmd(&self.link, cmd),
+            Act::MusicCheck => crate::jobs::check_music_deps(&self.link),
+            Act::MusicInstall => crate::jobs::install_music_deps(&self.link),
             Act::TossWindow(h) => smooth_platform::wins::toss_next(h),
             Act::ToggleLyrics => {
                 self.st.lyrics_on ^= true;
