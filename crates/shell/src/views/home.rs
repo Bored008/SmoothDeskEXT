@@ -197,7 +197,8 @@ fn media(ui: &mut Ui, r: Rect) {
         let b = top.cut_right(30.0);
         ui.icon_button(rect(b.x, b.cy() - 14.0, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
     }
-    ui.spot(rect(top.x - 4.0, top.y, top.w + 4.0, top.h), tr("Open the player"), 10.0, Act::OpenPlayer);
+    // Keep 4 px clear of the player button beside it, so the two glows stay apart.
+    ui.spot(rect(top.x - 4.0, top.y, top.w, top.h), tr("Open the player"), 10.0, Act::OpenPlayer);
     let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
     ui.text(&t.title, rect(top.x, top.y + 1.0, top.w, 21.0), 14.5, 600, c.text);
     ui.text(artist, rect(top.x, top.y + 21.0, top.w, 18.0), 12.5, 400, c.dim);
