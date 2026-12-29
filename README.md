@@ -1,8 +1,8 @@
 # SmoothDeskEXT
 
-Lightweight Windows 11 glass bar, Start, File Explorer, Task Manager, and productivity shell — extended from [laroping/smooth-desktop](https://github.com/laroping/smooth-desktop) (GPL-3.0).
+Lightweight Windows 11 glass bar, Start, File Explorer, Task Manager, and productivity shell.
 
-## Features Added
+## Features
 - **RAM / Threads:** `Loader` `4 → 2` threads, `notify` `4s`, `audio` `3s` (~43 MB Private Commit)
 - **Default Bar Order:** `["pill", "apps", "status", "show-desktop", "wallpaper"]`
 - **Music / Pill Controls:** `Pill` hide toggle + `Hide pill when idle` (shows only when playing/active)
@@ -11,10 +11,14 @@ Lightweight Windows 11 glass bar, Start, File Explorer, Task Manager, and produc
 - **Screen OCR (`Copy text`):** Quick Settings tile using Windows OCR on clipboard screenshots
 - **Disk Temp Cleaner (`Clean Temp`):** One-click `%TEMP%` cleanup in the Disk island
 - **Multi-Monitor Window Toss:** Right-click any window preview card to move it to the next screen
-- **In-App OTA Updates:** Automatically checks [GitHub Releases](https://github.com/Not-RK/SmoothDeskEXT/releases) with SHA-256 verification
+- **In-App OTA Updates:** Checks [GitHub Releases](https://github.com/Not-RK/SmoothDeskEXT/releases) with SHA-256 verification
 
 ## Download
-- [Latest Release](https://github.com/Not-RK/SmoothDeskEXT/releases/latest)
+- [Latest Release (`v1.0.1`)](https://github.com/Not-RK/SmoothDeskEXT/releases/latest)
 
-## License
-GNU GPLv3 — see [LICENSE](LICENSE). Original work by [laroping/smooth-desktop](https://github.com/laroping/smooth-desktop) & [fursonek/smooth](https://github.com/fursonek/smooth).
+## Credits & License
+Licensed under **GNU GPLv3** ([LICENSE](LICENSE)). Built upon & inspired by:
+- [laroping/smooth-desktop](https://github.com/laroping/smooth-desktop) — base Windows 11 desktop shell
+- [fursonek/smooth](https://github.com/fursonek/smooth) — original Smooth glass bar & compositor design
+- [HuhDept/WinRust](https://github.com/HuhDept/WinRust) — Explorer, Task Manager & feature inspirations
+- [Wallhaven](https://wallhaven.cc) & [LRCLIB](https://lrclib.net) — wallpaper & synced lyrics APIs
