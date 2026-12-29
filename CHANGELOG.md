@@ -1,5 +1,12 @@
 # Changes
 
+## 1.0.10
+
+### New
+
+- The Settings sheet can be moved by dragging its top edge, like a title bar; it stays on the screen and keeps its place while switching pages.
+- `Show desktop` now sits inside the clock and status pill at its right end, as a thin Windows 11 style divider and narrow strip (hover highlight, tooltip, click shows the desktop). The `Show desktop` switch under Settings → Bar → Islands still turns it on or off.
+
 ## 1.0.9
 
 ### New

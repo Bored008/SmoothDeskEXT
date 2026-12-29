@@ -33,7 +33,7 @@
 
 ## 3. Repository & Crate Structure
 ```text
-Cargo.toml                  # Workspace root (current version: 1.0.9)
+Cargo.toml                  # Workspace root (current version: 1.0.10)
 .github/workflows/ci.yml    # PR / manual test workflow
 .github/workflows/release.yml # Single v* tag release pipeline (test + release exe + SHA256)
 crates/
