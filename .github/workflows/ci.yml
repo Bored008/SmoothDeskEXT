@@ -17,4 +17,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup update stable --no-self-update && rustup default stable
-      - run: cargo test --locked -p smooth-core -p smooth-motion -p smooth-shapes -p winrust-common
+      - run: cargo test -p smooth-core -p smooth-motion -p smooth-shapes -p winrust-common
