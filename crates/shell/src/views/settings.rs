@@ -273,6 +273,10 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.order.contains(&Island::Pill) {
                 l.toggle("Hide pill when idle", "Shows the pill only for music, timers, alerts or screenshots", cfg.bar.hide_idle_pill, |c| c.bar.hide_idle_pill ^= true);
             }
+            l.toggle("Music visualizer", "Shows around the taskbar only while music is playing", cfg.bar.visualizer, |c| c.bar.visualizer ^= true);
+            if cfg.bar.visualizer {
+                l.pick("Visualizer style", "Pick how the bar reacts to live audio", picks!(cfg.bar.visualizer_style, bar.visualizer_style; "Glow" => VisualizerStyle::Glow, "Bars" => VisualizerStyle::Bars, "Wave" => VisualizerStyle::Wave, "Border" => VisualizerStyle::Border));
+            }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
