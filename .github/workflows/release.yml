@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0
       - run: rustup update stable --no-self-update && rustup default stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p smooth-core -p smooth-motion -p smooth-shapes -p winrust-common
+      - run: cargo test -p smooth-core -p smooth-motion -p smooth-shapes -p winrust-common -p smooth-shell
       - run: cargo build --release -p smooth-shell
       - name: Verify version & checksum
         shell: pwsh
