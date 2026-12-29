@@ -1259,12 +1259,19 @@ impl App {
         }
     }
     fn filter_switcher(&mut self) {
-        let q = self.st.draft(Field::Filter).trim().to_string();
+        let q = self.st.draft(Field::Filter).trim().to_lowercase();
+        let tokens: Vec<&str> = q.split_whitespace().collect();
         let st = &self.st;
         let fits = |h: &isize| {
             let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) else { return false };
-            let app = st.owner.get(h).map(|o| st.app_name(o)).unwrap_or_default();
-            q.is_empty() || smooth_core::search::score(&q, &app).max(smooth_core::search::score(&q, &w.title)).is_some()
+            if tokens.is_empty() {
+                return true;
+            }
+            let app = st.owner.get(h).map(|o| st.app_name(o)).unwrap_or_default().to_lowercase();
+            let title = w.title.to_lowercase();
+            let combined = format!("{app} {title}");
+            smooth_core::search::score(&q, &app).max(smooth_core::search::score(&q, &title)).is_some()
+                || tokens.iter().all(|t| combined.contains(t))
         };
         let v: Vec<isize> = self.switch_all.iter().filter(|h| fits(h)).copied().collect();
         self.st.switch = v;
