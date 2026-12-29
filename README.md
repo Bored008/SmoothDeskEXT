@@ -3,19 +3,19 @@
 Lightweight Windows 11 glass bar, Start, File Explorer, Task Manager, and productivity shell.
 
 ## Features
-- **RAM / Threads:** `Loader` `4 → 2` threads, `notify` `4s`, `audio` `3s` (~43 MB Private Commit)
-- **Default Bar Order:** `["pill", "apps", "status", "show-desktop", "wallpaper"]`
-- **Music / Pill Controls:** `Pill` hide toggle + `Hide pill when idle` (shows only when playing/active)
-- **Wallhaven Catalogue:** `Local` | `Wallhaven` tabs, `Toplist / New / Hot`, `relevance` search, desktop landscape ratios (`16x9, 16x10, 21x9`), 24/page, infinite `Load more`
-- **Live Synced Lyrics:** On-demand `lrclib.net` & `clashgram.org` synced lyrics in the Home media card (`0` idle RAM)
-- **Music Bridge (`yt-dlp` + `mpv`):** Stream audio (`Alt+Space` → `m <song>`) directly into the Music Pill & Home card with taskbar visualizer sync
-- **Screen OCR (`Copy text`):** Quick Settings tile using Windows OCR on clipboard screenshots
-- **Disk Temp Cleaner (`Clean Temp`):** One-click `%TEMP%` cleanup in the Disk island
-- **Multi-Monitor Window Toss:** Right-click any window preview card to move it to the next screen
-- **In-App OTA Updates:** Checks [GitHub Releases](https://github.com/Not-RK/SmoothDeskEXT/releases) with SHA-256 verification
+- **RAM / Threads:** `Loader` `4 → 2` threads, `notify` `4s`, `audio` `3s`
+- **Taskbar Music Visualizer:** 4 GPU-composited styles (`Glow`, `Bars`, `Wave`, `Border`) in **Settings → Bar**, auto-hidden when idle (`0%` CPU)
+- **Clean Ad-Free Launcher:** Native `Alt+Space` (`RegisterHotKey`), drive/folder shortcuts (`d:`, `downloads`), `>` commands (`>lock`, `>clean`, `>ocr`, `>pause`, `>stop`), `wp` / `Win+Shift+W` Wallpaper toggle, optional voidtools `Everything` IPC search
+- **`Alt+Tab` Search & Saved Wi-Fi:** Compact visible filter bar + multi-word token matching; saved Wi-Fi fallback without Windows Location permission
+- **Companion Style Sync:** Sync theme, accent, & blur (`Auto` / `Glass` / `Sakura` / `Lagoon` / `Ruby`) to built-in File Explorer & Task Manager
+- **Wallhaven Catalogue:** `Local` | `Wallhaven` tabs, `Toplist / New / Hot`, landscape ratios (`16x9, 16x10, 21x9`), infinite `Load more`
+- **Music Bridge (`yt-dlp` + `mpv`):** Stream audio (`Alt+Space` → `m <song>`) directly into the Music Pill & Home card with taskbar visualizer sync & 1-click setup check
+- **Live Synced Lyrics:** On-demand `lrclib.net` & `clashgram.org` synced lyrics waterfall in the Home media card (`0` idle RAM)
+- **Screen OCR, Temp Clean & Window Toss:** Quick Settings OCR tile, Disk `Clean Temp`, right-click window preview to move across monitors
+- **Clean Single-Folder Install & Live OTA Updates:** Live `%`/`MB` progress, toast alerts, and SHA-256 verification via [GitHub Releases](https://github.com/Not-RK/SmoothDeskEXT/releases)
 
 ## Download
-- [Latest Release (`v1.0.1`)](https://github.com/Not-RK/SmoothDeskEXT/releases/latest)
+- [Latest Release](https://github.com/Not-RK/SmoothDeskEXT/releases/latest)
 
 ## Credits & License
 Licensed under **GNU GPLv3** ([LICENSE](LICENSE)). Built upon & inspired by:
