@@ -41,8 +41,10 @@ fn agenda_height(st: &State) -> f32 {
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
-    if h.media && st.track.is_some() {
-        y += 116.0 + 10.0 + if st.lyrics_on { 58.0 } else { 0.0 };
+    let has_media = h.media && st.track.is_some();
+    let has_below = h.timer || tab(st).is_some() || h.calendar;
+    if has_media {
+        y += 120.0 + if st.lyrics_on { 58.0 } else { 0.0 } + if has_below { 10.0 } else { PAD };
     }
     if h.timer {
         y += timer_height(st) + 10.0;
@@ -53,6 +55,9 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if h.calendar {
         y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
     }
+    if !has_media && !has_below {
+        y += PAD;
+    }
     (W, y.min(ctx.h - 24.0))
 }
 
@@ -62,20 +67,20 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
-    let set = head.cut_right(20.0);
-    head.cut_right(10.0);
-    let gear = rect(set.right() - 21.0, set.cy() - 13.0, 28.0, 28.0);
+    let set = head.cut_right(28.0);
+    head.cut_right(8.0);
+    let gear = rect(set.x, set.cy() - 14.0, 28.0, 28.0);
     ui.sign(g::SETTINGS, gear, 15.0, c.dim);
     ui.spot(gear, tr("Settings"), 14.0, Act::Open(What::Settings(Page::General)));
     let time = st.clock(minutes(st.now));
-    let w = ui.p.measure(&time, 30.0, 600) + 6.0;
-    ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
+    let w = ui.p.measure(&time, 28.0, 600) + 6.0;
+    ui.right(&time, head.cut_right(w), 28.0, 600, c.text);
     head.cut_right(10.0);
-    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
-    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+    ui.text(&greeting(st), rect(head.x, head.y + 4.0, head.w, 24.0), 19.0, 600, c.text);
+    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 29.0, head.w, 17.0), 12.5, 400, c.dim);
 
     if h.media && st.track.is_some() {
-        media(ui, a.cut_top(116.0));
+        media(ui, a.cut_top(120.0));
         if st.lyrics_on {
             a.cut_top(6.0);
             lyrics_strip(ui, a.cut_top(52.0));
@@ -169,7 +174,7 @@ fn media(ui: &mut Ui, r: Rect) {
     let tint = music_color(st);
     ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
     let mut a = r.inset(12.0, 12.0);
-    let cover = a.cut_left(92.0);
+    let cover = a.cut_left(96.0);
     match &st.cover {
         Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
         None => {
@@ -180,17 +185,19 @@ fn media(ui: &mut Ui, r: Rect) {
     ui.spot(cover, tr("Open the player"), 13.0, Act::OpenPlayer);
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
-    let lb = top.cut_right(54.0);
-    ui.button(rect(lb.x, lb.y + 2.0, 50.0, 24.0), None, "Lyrics", if st.lyrics_on { Kind::Primary } else { Kind::Normal }, Act::ToggleLyrics);
+    let lb = top.cut_right(56.0);
+    ui.button(rect(lb.x, top.cy() - 13.0, 56.0, 26.0), None, "Lyrics", if st.lyrics_on { Kind::Primary } else { Kind::Normal }, Act::ToggleLyrics);
+    top.cut_right(6.0);
     if t.sources > 1 {
         let b = top.cut_right(30.0);
-        ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
+        ui.icon_button(rect(b.x, b.cy() - 14.0, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
     }
-    ui.spot(rect(top.x - 8.0, top.y - 2.0, top.w + if t.sources > 1 { 4.0 } else { 8.0 }, top.h + 2.0), tr("Open the player"), 10.0, Act::OpenPlayer);
+    ui.spot(rect(top.x - 4.0, top.y, top.w + 4.0, top.h), tr("Open the player"), 10.0, Act::OpenPlayer);
     let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
-    ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
-    ui.text(artist, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim);
+    ui.text(&t.title, rect(top.x, top.y + 1.0, top.w, 21.0), 14.5, 600, c.text);
+    ui.text(artist, rect(top.x, top.y + 21.0, top.w, 18.0), 12.5, 400, c.dim);
     let mut keys = a.cut_bottom(32.0);
+    a.cut_bottom(4.0);
     let now = t.now();
     if t.duration > 0.0 {
         let line = rect(a.x, a.y + 3.0, a.w, 14.0);
