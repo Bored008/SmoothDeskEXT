@@ -1,12 +1,13 @@
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
+use crate::layout;
 use crate::overlay::{Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
 use crate::ui::Role;
 use crate::uia::Ask;
-use crate::views::topic;
+use crate::views::{settings, topic};
 use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
@@ -39,6 +40,8 @@ pub enum Grab {
     /// An app being moved along the bar.
     App(String, isize),
     Island(Island),
+    /// The settings sheet, held by its top edge: where the pointer holds it.
+    Sheet { grip: (f32, f32) },
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -47,6 +50,7 @@ pub enum Grab {
 const APP_DRAG: f32 = 5.0;
 const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
+const SHEET_DRAG: f32 = 4.0;
 /// A click on a preview may be a hurried one.
 const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
@@ -138,6 +142,14 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
+                    (Slot::Sheet, Some(key)) if key == settings::MOVE && far > SHEET_DRAG => {
+                        let (slot, place, px, py) = (*slot, *place, *px, *py);
+                        let Some((r, true)) = self.screens[n].surface(Slot::Sheet).map(|s| (s.rect, matches!(s.what, What::Settings(_)))) else { return };
+                        self.hide_tip();
+                        self.feel(n, slot, place, None);
+                        self.grab = Grab::Sheet { grip: (px - r.x, py - r.y) };
+                        self.drag_sheet(n, x, y);
+                    }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
@@ -176,6 +188,7 @@ impl App {
                 let i = *i;
                 self.drag_island(n, i, x);
             }
+            Grab::Sheet { .. } => self.drag_sheet(n, x, y),
             Grab::Window => {}
         }
     }
@@ -250,7 +263,11 @@ impl App {
             }
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
-        win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
+        win::cursor(match spot.as_ref() {
+            Some(s) if s.role == Role::Field => win::Cursor::Text,
+            Some(s) if s.drag.as_deref() == Some(settings::MOVE) => win::Cursor::Move,
+            _ => win::Cursor::Arrow,
+        });
         // Pointing chooses in the switcher only after the cursor has moved.
         if let (Some(What::Switcher), Some(Act::Window(w) | Act::CloseWindow(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
             if self.switch_cursor.is_none() {
@@ -509,6 +526,7 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Sheet { .. } => self.shown.sheet_drag = false,
             Grab::Window => self.drop_window(),
             _ => {}
         }
@@ -537,6 +555,7 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Sheet { .. } => self.shown.sheet_drag = false,
             Grab::Window => {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
@@ -621,6 +640,20 @@ impl App {
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
         if pins != self.st.pins() {
             self.set(|c| c.bar.pins = Some(pins));
+        }
+    }
+    /// The settings sheet follows the pointer by its top edge, kept on the screen.
+    fn drag_sheet(&mut self, n: usize, x: f32, y: f32) {
+        let Grab::Sheet { grip } = &self.grab else { return };
+        let grip = *grip;
+        let screen = &self.screens[n];
+        let Some(s) = screen.surface(Slot::Sheet).filter(|s| matches!(s.what, What::Settings(_))) else { return };
+        let r = layout::sheet(screen.ctx, (s.rect.w, s.rect.h), Some((x - grip.0, y - grip.1)));
+        let at = (screen.m.id, r.x, r.y);
+        if self.shown.sheet_at != Some(at) || !self.shown.sheet_drag {
+            self.shown.sheet_at = Some(at);
+            self.shown.sheet_drag = true;
+            self.dirty |= topic::PLACE;
         }
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {

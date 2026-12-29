@@ -122,6 +122,10 @@ pub struct Shown {
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32)>,
     pub cargo: Option<Cargo>,
+    /// Where the settings sheet was left, on which screen, in units of the interface.
+    pub sheet_at: Option<(isize, f32, f32)>,
+    /// The settings sheet is being dragged right now.
+    pub sheet_drag: bool,
 }
 
 /// The layers of a screen, from the top.
@@ -488,6 +492,7 @@ impl Overlay {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
                 What::Find => layout::upper(cx.ctx, s),
+                What::Settings(_) => layout::sheet(cx.ctx, s, shown.sheet_at.filter(|a| a.0 == cx.ctx.monitor).map(|a| (a.1, a.2))),
                 w if in_the_middle(w) || (matches!(w, What::Widget(Island::Wallpaper)) && p.from.w <= 1.0) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
@@ -509,7 +514,8 @@ impl Overlay {
                     let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
                     // From one app to the next the pointer is waiting for the pictures.
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
-                    s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;
+                    let direct = jump || (matches!(p.what, What::Settings(_)) && shown.sheet_drag);
+                    s.update(&cx, &p.what, r, dirty, if direct { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;
                 }
                 (None, Some(p)) => {
                     // A menu blurs what is under it, and that must not be the menu before it.

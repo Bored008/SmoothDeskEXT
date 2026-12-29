@@ -2023,6 +2023,9 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        if matches!(p.what, What::Settings(_)) {
+            self.shown.sheet_drag = false;
+        }
         if p.what == What::Switcher {
             self.clear_switch();
         }

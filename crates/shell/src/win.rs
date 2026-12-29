@@ -21,6 +21,14 @@ pub enum Button {
     Middle,
 }
 
+/// The shape of the pointer over our windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cursor {
+    Arrow,
+    Text,
+    Move,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ime {
     /// Text being composed inline, with the caret offset in characters.
@@ -79,7 +87,7 @@ pub enum Call {
 
 thread_local! {
     static QUEUE: RefCell<VecDeque<Ev>> = const { RefCell::new(VecDeque::new()) };
-    static TEXT_CURSOR: Cell<bool> = const { Cell::new(false) };
+    static CURSOR: Cell<Cursor> = const { Cell::new(Cursor::Arrow) };
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
@@ -114,12 +122,20 @@ pub fn next() -> Option<Ev> {
     }
     e
 }
-/// The pointer over text: a text cursor.
-pub fn text_cursor(on: bool) {
-    if TEXT_CURSOR.replace(on) != on {
-        unsafe {
-            if let Ok(c) = LoadCursorW(None, if on { IDC_IBEAM } else { IDC_ARROW }) {
-                SetCursor(Some(c));
+fn cursor_handle(c: Cursor) -> Result<HCURSOR> {
+    let id = match c {
+        Cursor::Arrow => IDC_ARROW,
+        Cursor::Text => IDC_IBEAM,
+        Cursor::Move => IDC_SIZEALL,
+    };
+    unsafe { LoadCursorW(None, id) }
+}
+/// The pointer over our window: an arrow, a text cursor, or the four arrows of a movable panel.
+pub fn cursor(c: Cursor) {
+    if CURSOR.replace(c) != c {
+        if let Ok(h) = cursor_handle(c) {
+            unsafe {
+                SetCursor(Some(h));
             }
         }
     }
@@ -200,7 +216,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 push(Ev::Wheel(me, (w.0 >> 16) as i16 as i32, x, y));
             }
             WM_SETCURSOR => {
-                if let Ok(c) = LoadCursorW(None, if TEXT_CURSOR.get() { IDC_IBEAM } else { IDC_ARROW }) {
+                if let Ok(c) = cursor_handle(CURSOR.get()) {
                     SetCursor(Some(c));
                 }
                 return LRESULT(1);
@@ -464,6 +480,7 @@ pub fn cursor_confined() -> bool {
     }
 }
 pub fn release_cursor() {
+    CURSOR.set(Cursor::Arrow);
     unsafe {
         let _ = ClipCursor(None);
         if let Ok(arrow) = LoadCursorW(None, IDC_ARROW) {

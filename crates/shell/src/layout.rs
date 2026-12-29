@@ -99,6 +99,19 @@ pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }
 
+/// Where a sheet that can be moved sits: where it was left, kept on the screen; the middle until then.
+pub fn sheet(ctx: Ctx, s: (f32, f32), at: Option<(f32, f32)>) -> Rect {
+    match at {
+        Some((x, y)) => rect(
+            x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)),
+            y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)),
+            s.0,
+            s.1,
+        ),
+        None => middle(ctx, s),
+    }
+}
+
 /// The quick search: its line stays where it is while the list under it grows.
 pub fn upper(ctx: Ctx, s: (f32, f32)) -> Rect {
     let y = (ctx.h * 0.2).min(ctx.h - s.1 - MARGIN).max(MARGIN);
@@ -228,6 +241,18 @@ mod tests {
         assert_eq!((line.x, line.y), (list.x, list.y));
         let r = upper(screen(1024.0, 560.0).0, (680.0, 520.0));
         assert!(r.y >= MARGIN && r.bottom() <= 560.0);
+    }
+    #[test]
+    fn a_moved_settings_sheet_stays_on_the_screen() {
+        let ctx = screen(1920.0, 1080.0).0;
+        let size = (880.0, 620.0);
+        assert_eq!(sheet(ctx, size, None), middle(ctx, size));
+        let moved = sheet(ctx, size, Some((200.0, 120.0)));
+        assert_eq!((moved.x, moved.y), (200.0, 120.0));
+        let left = sheet(ctx, size, Some((-500.0, 5000.0)));
+        assert_eq!((left.x, left.bottom()), (MARGIN, ctx.h - MARGIN));
+        let right = sheet(ctx, size, Some((5000.0, -500.0)));
+        assert_eq!((right.right(), right.y), (ctx.w - MARGIN, MARGIN));
     }
     #[test]
     fn panels_and_menus_stay_on_the_screen() {

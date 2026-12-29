@@ -9,6 +9,8 @@ use std::rc::Rc;
 
 pub const W: f32 = 880.0;
 pub const H: f32 = 620.0;
+/// The drag handle of the whole sheet: its top edge.
+pub const MOVE: &str = "move-settings";
 const NAV: f32 = 216.0;
 const ROW_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 14.0;
@@ -31,6 +33,12 @@ fn page(p: Page) -> (char, &'static str) {
 pub fn draw(ui: &mut Ui, p: Page) {
     let c = ui.c;
     let mut a = ui.p.area();
+    // The top edge works like a title bar: press it and drag the whole sheet. It comes before
+    // the close button, so the button still wins wherever the two overlap.
+    let area = a;
+    let grip = ui.spot(rect(area.x + 8.0, area.y + 6.0, (area.w - 16.0).max(0.0), 48.0), "Move settings", 0.0, Act::None);
+    grip.glow = None;
+    grip.drag = Some(MOVE.into());
     let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
     let mut top = nav.cut_top(46.0);
     top.cut_left(8.0);
