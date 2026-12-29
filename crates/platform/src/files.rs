@@ -23,6 +23,150 @@ pub fn search(query: &str, max: usize) -> Result<Vec<Hit>> {
     find(&home, &names, max)
 }
 
+/// Instant shortcut for bare drive letters (`d:`, `e:`) or well-known user folders (`downloads`, `desktop`, ...).
+pub fn drive_or_folder(query: &str) -> Option<(String, String)> {
+    let q = query.trim().to_lowercase();
+    let b = q.as_bytes();
+    if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        let letter = b[0].to_ascii_uppercase() as char;
+        let path = format!("{letter}:\\");
+        if Path::new(&path).exists() {
+            return Some((format!("Drive {letter}:"), path));
+        }
+        return None;
+    }
+    let home = home()?;
+    let (label, sub) = match q.as_str() {
+        "downloads" | "download" => ("Downloads", "Downloads"),
+        "desktop" => ("Desktop", "Desktop"),
+        "documents" | "document" | "docs" => ("Documents", "Documents"),
+        "pictures" | "photos" => ("Pictures", "Pictures"),
+        "videos" => ("Videos", "Videos"),
+        "music" => ("Music", "Music"),
+        _ => return None,
+    };
+    let path = format!("{home}\\{sub}");
+    Path::new(&path).is_dir().then(|| (label.to_string(), path))
+}
+
+/// Query a running voidtools Everything instance over Win32 `WM_COPYDATA` IPC (`EVERYTHING_IPC_WNDCLASS`).
+/// Returns `None` when Everything is not running or refuses the IPC message, with zero extra RAM or bundling.
+pub fn everything(query: &str, max: usize) -> Option<Vec<Hit>> {
+    use std::cell::RefCell;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SendMessageW,
+        HWND_MESSAGE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COPYDATA, WNDCLASSW,
+    };
+
+    const COPYDATA_QUERY_W: usize = 2;
+    const REPLY_MSG: u32 = 0x534D_4556; // "SMEV"
+    const FLAG_FOLDER: u32 = 0x0000_0001;
+
+    thread_local! {
+        static REPLY: RefCell<Option<Vec<Hit>>> = const { RefCell::new(None) };
+    }
+
+    unsafe fn read_wide_z(base: *const u8, offset: usize, total: usize) -> Option<String> {
+        if offset >= total {
+            return None;
+        }
+        let p = base.add(offset) as *const u16;
+        let max_chars = (total - offset) / 2;
+        let mut len = 0;
+        while len < max_chars && *p.add(len) != 0 {
+            len += 1;
+        }
+        Some(String::from_utf16_lossy(std::slice::from_raw_parts(p, len)))
+    }
+
+    unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if msg == WM_COPYDATA {
+            let cds = lp.0 as *const COPYDATASTRUCT;
+            if !cds.is_null() && (*cds).dwData == REPLY_MSG as usize && !(*cds).lpData.is_null() {
+                let total = (*cds).cbData as usize;
+                let base = (*cds).lpData as *const u8;
+                if total >= 28 {
+                    let numitems = *(base.add(20) as *const u32) as usize;
+                    let mut out = Vec::with_capacity(numitems.min(32));
+                    for i in 0..numitems {
+                        let item_off = 28 + i * 12;
+                        if item_off + 12 > total {
+                            break;
+                        }
+                        let flags = *(base.add(item_off) as *const u32);
+                        let name_off = *(base.add(item_off + 4) as *const u32) as usize;
+                        let path_off = *(base.add(item_off + 8) as *const u32) as usize;
+                        let Some(name) = read_wide_z(base, name_off, total) else { continue };
+                        let Some(dir) = read_wide_z(base, path_off, total) else { continue };
+                        let full = if dir.is_empty() {
+                            name.clone()
+                        } else if dir.ends_with('\\') {
+                            format!("{dir}{name}")
+                        } else {
+                            format!("{dir}\\{name}")
+                        };
+                        out.push(Hit { name, path: full, folder: flags & FLAG_FOLDER != 0 });
+                    }
+                    REPLY.with(|r| *r.borrow_mut() = Some(out));
+                }
+                return LRESULT(1);
+            }
+        }
+        DefWindowProcW(hwnd, msg, wp, lp)
+    }
+
+    let q = query.trim();
+    if q.is_empty() || max == 0 {
+        return None;
+    }
+    unsafe {
+        let ipc = windows::Win32::UI::WindowsAndMessaging::FindWindowW(w!("EVERYTHING_TASKBAR_NOTIFICATION"), None).ok()?;
+        if ipc.0.is_null() {
+            return None;
+        }
+        let hinst = GetModuleHandleW(None).unwrap_or_default();
+        let class = w!("SmoothEverythingIpc");
+        let wc = WNDCLASSW { lpfnWndProc: Some(wnd_proc), hInstance: hinst.into(), lpszClassName: class, ..Default::default() };
+        let _ = RegisterClassW(&wc);
+        let reply_hwnd = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            class,
+            w!(""),
+            WINDOW_STYLE::default(),
+            0, 0, 0, 0,
+            Some(HWND_MESSAGE),
+            None,
+            Some(hinst.into()),
+            None,
+        ).ok()?;
+
+        // Pack EVERYTHING_IPC_QUERYW: 5 DWORDs + null-terminated UTF-16 search string.
+        let wide: Vec<u16> = q.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut buf: Vec<u8> = Vec::with_capacity(20 + wide.len() * 2);
+        buf.extend_from_slice(&(reply_hwnd.0 as u32).to_le_bytes());
+        buf.extend_from_slice(&REPLY_MSG.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes()); // search_flags
+        buf.extend_from_slice(&0u32.to_le_bytes()); // offset
+        buf.extend_from_slice(&(max as u32).to_le_bytes()); // max_results
+        for u in &wide {
+            buf.extend_from_slice(&u.to_le_bytes());
+        }
+
+        REPLY.with(|r| *r.borrow_mut() = None);
+        let cds = COPYDATASTRUCT {
+            dwData: COPYDATA_QUERY_W,
+            cbData: buf.len() as u32,
+            lpData: buf.as_mut_ptr() as _,
+        };
+        let _ = SendMessageW(ipc, WM_COPYDATA, Some(WPARAM(reply_hwnd.0 as usize)), Some(LPARAM(&cds as *const _ as isize)));
+        let _ = DestroyWindow(reply_hwnd);
+        REPLY.with(|r| r.borrow_mut().take())
+    }
+}
+
 /// The path that was typed or pasted, also with the quotation marks of "Copy as path" and with `%APPDATA%`.
 /// Whether it is there is not asked.
 pub fn typed_path(query: &str) -> Option<String> {
@@ -242,5 +386,12 @@ mod tests {
         let found: Vec<_> = pick(list.as_bytes(), "4OZ", 8).into_iter().map(|h| h.path).collect();
         assert_eq!(found, ["C:\\a\\4oz.wav", "C:\\a\\my 4oz take.wav", "C:\\a\\7fri4oz.bin"]);
         assert!(junk("x4oz.o") && !junk("4oz.wav"));
+    }
+    #[test]
+    fn drive_shortcut_matches_existing_drive() {
+        let sys = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        let hit = drive_or_folder(&sys.to_lowercase());
+        assert!(hit.is_some_and(|(_, p)| p.eq_ignore_ascii_case(&format!("{sys}\\"))));
+        assert!(drive_or_folder("notadrive").is_none());
     }
 }
