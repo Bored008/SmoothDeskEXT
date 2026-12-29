@@ -1,0 +1,136 @@
+# SmoothDeskEXT — Agent Engineering & Handoff Guide
+
+## 1. Hard Rules & Workflow
+- **Repository:** `Not-RK/SmoothDeskEXT` (PUBLIC, default branch: `main`, GPL-3.0).
+- **No Local Clone:** Edit files via GitHub API (`gh api`) or temporary scratch directory; keep the working directory clean of clones/binaries/secrets.
+- **Privacy & Security (Strict):** NEVER commit personal usernames, real PC paths (`C:\Users\<name>\...`), local SSIDs, tokens, or secrets into the repo or `AGENTS.md` / `README.md`. Always use `%LOCALAPPDATA%`, `%APPDATA%`, `%USERPROFILE%`.
+- **Single-Build Release Rule:**
+  - `.github/workflows/ci.yml` only triggers on `pull_request` / `workflow_dispatch` (NOT on `main` push).
+  - `.github/workflows/release.yml` triggers ONLY on `v*` tag pushes and runs `cargo test -p smooth-core -p smooth-motion -p smooth-shapes -p winrust-common`, `cargo build --release -p smooth-shell`, `--version` + SHA256 verification, and publishes the GitHub Release.
+  - NEVER push a `v*` tag or auto-install onto the user's PC without explicit confirmation.
+- **Translation Integrity Test:** `everything_has_a_translation` in `crates/shell/src/search.rs` scans every `tr("...")` literal in `crates/shell/src/` and fails if missing from `crates/core/src/i18n.rs`. Either register new strings in `crates/core/src/i18n.rs` or pass plain `&str` literals when not using `tr("...")`.
+- **Install Paths (Windows):**
+  - Binary (single folder only): `%LOCALAPPDATA%\Programs\SmoothDeskEXT\SmoothDeskEXT.exe`
+  - Shortcut: `%APPDATA%\Microsoft\Windows\Start Menu\Programs\SmoothDeskEXT.lnk`
+  - Uninstall key: `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\SmoothDeskEXT`
+  - User data dir: `%LOCALAPPDATA%\SmoothDeskEXT\` (`config.toml`, `update.json`, `icons/`, `stash/`)
+- **Communication Preference:** Concise Hinglish replies, bulleted summaries, numbered choices (`1`, `2`, `3`). Always paste verbatim test/build outputs when reporting results.
+
+---
+
+## 2. Upstream Sources & Attribution
+| Component | Source / Upstream | Role in `SmoothDeskEXT` |
+| :--- | :--- | :--- |
+| Desktop shell, compositor, Start, Quick Settings | [`laroping/smooth-desktop`](https://github.com/laroping/smooth-desktop) | Fork base & main UI architecture |
+| Glass bar & motion design | [`fursonek/smooth`](https://github.com/fursonek/smooth) | Original Smooth design |
+| Explorer, Task Manager, Win32 picker & style engine | [`HuhDept/WinRust`](https://github.com/HuhDept/WinRust) | `crates/common`, `crates/files`, `crates/tasks`, `crates/picker` + OCR/TempClean/Toss inspirations |
+| Online wallpapers | [Wallhaven API](https://wallhaven.cc) | Landscape (`16x9,16x10,21x9`) catalogue in `jobs.rs` + `views/widgets.rs` |
+| Synced lyrics | [LRCLIB](https://lrclib.net) + [`Clash-Projects/LastWaveLyricsAPI`](https://github.com/Clash-Projects/LastWaveLyricsAPI) (`clashgram.org`) | Waterfall synced lyrics lookup in `jobs.rs` |
+| Optional external user tools (never bundled) | `yt-dlp`, `mpv`, voidtools `Everything` | Music audio stream (`\\.\pipe\smooth-mpv`), fast NTFS search (`EVERYTHING_IPC`) |
+
+---
+
+## 3. Repository & Crate Structure
+```text
+Cargo.toml                  # Workspace root (current version: 1.0.8)
+.github/workflows/ci.yml    # PR / manual test workflow
+.github/workflows/release.yml # Single v* tag release pipeline (test + release exe + SHA256)
+crates/
+├── core/src/               # Pure Rust domain logic (no Win32 UI)
+│   ├── config.rs           # TOML config structs & defaults (Look, Bar, General, SearchCfg, VisualizerStyle, PartsStyle)
+│   ├── release.rs          # GitHub Release JSON parser (`Not-RK/SmoothDeskEXT`, `SmoothDeskEXT.exe`, `Memory`)
+│   ├── i18n.rs             # Translation table checked by `everything_has_a_translation`
+│   └── search.rs, calc.rs, quickadd.rs, color.rs, feeds.rs
+├── compose/src/            # DirectComposition + Direct2D visual layer
+│   ├── parts.rs            # GPU-composited visuals: `Wave`, `BarViz` (4 taskbar visualizer modes), `Frame`, `Marquee`
+│   └── gfx.rs, glass.rs, painter.rs, play.rs
+├── motion/src/             # Spring physics & motion curves
+├── shapes/src/             # Geometry, rect, colors
+├── platform/src/           # Win32 / WinRT OS bridges
+│   ├── files.rs            # `typed_path`, `drive_or_folder`, `everything` (WM_COPYDATA IPC), `quick`, `search`
+│   ├── keys.rs             # Low-level key hook (`WH_KEYBOARD_LL`) + `Key` enum (`Find`, `Wall`, etc.)
+│   ├── net.rs              # Wi-Fi/Bluetooth; `saved_profiles` (`WlanGetProfileList`) fallback without Location
+│   ├── media.rs            # Windows SMTC `Track` model & session listener
+│   ├── audio.rs            # WASAPI 5-band audio levels (`BANDS = 5`) & volume
+│   ├── image.rs, wins.rs, wallpaper.rs, web.rs, power.rs, notify.rs, stats.rs, tray.rs
+├── common/src/             # `winrust-common` shared style/theme library
+│   ├── home.rs             # `home::Look` (`light`, `accent`, `glass`, `tint`, `style`)
+│   └── style/
+│       ├── mod.rs          # `Style` enum (`Normal`, `Mac` [Glass], `Sakura`, `Lagoon`, `Ruby`, `Win11Dark`, `Win11Light`)
+│       ├── windows_looks.rs # Resolves host `home::Look` -> active style + opacity for companion windows
+│       └── backdrop.rs     # GDI/GDI+ backdrop painter (glows, gradients, Glass frosted ambient glow)
+├── files/src/              # `rust-explorer` (`--files` / class `RustExplorer`)
+├── tasks/src/              # `rtaskmgr-win32` (`--tasks` / class `NativeWindowsGuiWindow`)
+├── picker/src/             # `winrust-picker` shared UI helper
+└── shell/src/              # `SmoothDeskEXT.exe` binary (`smooth-shell`)
+    ├── main.rs             # CLI flags (`--try`, `--files`, `--tasks`, `--quit`, `--install`, `--handover`, `--version`)
+    ├── app.rs              # Main event loop (`Msg`, `Tick`, `tune`, `update_now`, `take_keys`, `leave`)
+    ├── state.rs            # UI `State`, `Act` enum, `What` enum, `Page` enum
+    ├── acts.rs             # Action dispatcher (Media, MusicPlay/Cmd/Stop/Check/Install, Lyrics, OCR, CleanTemp)
+    ├── input.rs            # Keyboard/pointer/drag handlers, `filter_switcher`, `Slide::Seek`, `Key::*` routing
+    ├── jobs.rs             # Background threads: Everything+local file search, Wallhaven, Lyrics, OCR, CleanTemp, yt-dlp/mpv bridge
+    ├── search.rs           # Launcher scoring (`What::Find` / `What::Start`): `wp`, `m <song>`, `d:`, `>`, `?`
+    ├── layout.rs           # Taskbar island layout (`hide_idle_pill` panel exception, `ShowDesktop` inline placement)
+    ├── overlay.rs          # Per-monitor DirectComposition overlay, `BarViz` mount, `grows_from`, panel positioning
+    ├── parts.rs            # Companion app host integration (`share_accent`, `restyle`, `look()`)
+    ├── install.rs          # Self-installer/uninstaller & `--keys-install` scheduled task
+    ├── update.rs           # OTA updater (`Stage`, live progress callback, AV retry, `--handover`, `clean`)
+    ├── win.rs              # Win32 window proc + native `RegisterHotKey` (`HOTKEY_FIND`, `HOTKEY_WALL`)
+    └── views/
+        ├── bar.rs          # Taskbar islands (`Pill`, `Apps`, `Status`, `ShowDesktop`, `Wallpaper`, etc.)
+        ├── home.rs         # Home popup (header, media card + `Lyrics` + `×` Stop, timer, stash/todo/notes, calendar)
+        ├── settings.rs     # All 10 settings tabs (`Look` -> `Files & Tasks style`, `Bar` -> `Music visualizer`, `Home` -> `Music Bridge`)
+        ├── switcher.rs     # `Alt+Tab` live window grid + always-visible search bar
+        ├── quick.rs        # Quick Settings (`Copy text` OCR, Wi-Fi saved profiles fallback)
+        └── widgets.rs      # Wallhaven 2-tab catalogue (`Local` | `Wallhaven`, `Toplist`/`New`/`Hot`, infinite `Load more`)
+```
+
+---
+
+## 4. Custom Modifications & Feature Map
+
+### Performance & Defaults
+- **RAM / Thread Tuning:** `crates/shell/src/jobs.rs` (`Loader` 4 → 2 threads); `notify` / `audio` poll intervals tuned.
+- **Default Bar Order:** `crates/core/src/config.rs` (`["pill", "apps", "status", "show-desktop", "wallpaper"]`).
+- **Pill Visibility:** `Hide pill when idle` (`config.rs` `hide_idle_pill`, `settings.rs`), fixed in `crates/shell/src/layout.rs` so Start/Home panels still expand `Pill`, and in `overlay.rs` (`grows_from`) so panels float when `Pill` is absent.
+
+### Search, Hotkeys & Switcher
+- **Ad-Free Launcher + `>` Commands + Shortcuts:** `crates/shell/src/search.rs` & `crates/platform/src/files.rs`:
+  - `wp` / `>wp` → opens Local/Wallhaven panel centered via `overlay.rs` (`rect_of`).
+  - `d:`, `e:`, `downloads`, `desktop`, `documents`, `pictures`, `videos`, `music` → `drive_or_folder()`.
+  - `>` commands (`>lock`, `>sleep`, `>clean`, `>ocr`, `>pause`, `>stop`, etc.) + Windows Settings capped to 3.
+  - Web fallback `"Search with <engine>"` shown only when local results are empty or via `? <query>`.
+- **voidtools Everything IPC:** `crates/platform/src/files.rs` (`everything()`, pure Win32 `WM_COPYDATA` to `EVERYTHING_TASKBAR_NOTIFICATION`), called first in `crates/shell/src/jobs.rs` (`files()`) with seamless fallback to `quick()` / `search()` / `elsewhere()`.
+- **Native Hotkeys:** `crates/shell/src/win.rs` & `app.rs` (`take_keys()`): `RegisterHotKey` for `Alt+Space` (`HOTKEY_FIND`, falls back to `WH_KEYBOARD_LL` if taken) and `Win+Shift+W` (`HOTKEY_WALL` → `Key::Wall` in `keys.rs` & `input.rs`).
+- **`Alt+Tab` Search:** `crates/shell/src/views/switcher.rs` keeps compact search bar visible on 2+ windows; `crates/shell/src/input.rs` (`filter_switcher()`) matches multi-word tokens across app name + title.
+
+### Media, Visualizer, Lyrics & Companion Apps
+- **Taskbar Music Visualizer:** `config.rs` (`VisualizerStyle`: `Glow`, `Bars`, `Wave`, `Border`), `crates/compose/src/parts.rs` (`BarViz`), `overlay.rs` (`viz`), `settings.rs` (**Settings → Bar** toggle & picker). Only active while `track.playing == true`; `0%` idle CPU.
+- **Music Bridge (`yt-dlp` + `mpv`):**
+  - Search `m <song>` (`search.rs`), dependency check & 1-click `winget` setup (`jobs.rs` `check_music_deps`/`install_music_deps`, `settings.rs` **Settings → Home panel**).
+  - Streams audio headless (`--no-video`, `--input-ipc-server=\\.\pipe\smooth-mpv`), renders `Loading…` + metadata + thumbnail directly into `st.track` (`app.rs` `Msg::MusicTrack` / `Msg::MusicPaused`), routes Play/Pause (`acts.rs`) and Seek (`input.rs`), adds `×` Stop button beside `Lyrics` (`views/home.rs`), auto-cleans `mpv` in `app.rs` (`leave()`).
+- **Smart Lyrics Waterfall:** `crates/shell/src/jobs.rs` (`lyrics()`): title cleaner (`clean_song_title`) → `lrclib.net/api/get` → `lrclib.net/api/search` → `clashgram.org/api/get`.
+- **Companion Style Sync (`RustExplorer` & `rtaskmgr`):** `config.rs` (`PartsStyle`: `Default`, `Glass`, `Sakura`, `Lagoon`, `Ruby`), `common/src/home.rs`, `common/src/style/windows_looks.rs` (fixes hardcoded dark `Style::Normal` + light-flag overwrite), `common/src/style/backdrop.rs` (adds frosted accent ambient glow for `Style::Mac`), `shell/src/parts.rs`, `app.rs` (triggers `parts::restyle()` on all `look` changes), `settings.rs` (**Settings → Appearance → Files & Tasks style**).
+- **Home Alignment Polish:** `crates/shell/src/views/home.rs` (header clock/gear alignment, `Lyrics` flush right, 4px progress/transport gap, balanced bottom padding).
+
+### System, Installer & OTA
+- **Saved Wi-Fi Fallback:** `crates/platform/src/net.rs` (`saved_profiles` via `WlanGetProfileList` + `WlanConnect` when `ERROR_ACCESS_DENIED` blocks scan without Location), `views/quick.rs`.
+- **Productivity Tools:** Screen OCR (`jobs.rs` `ocr_clipboard`), Disk `Clean Temp` (`jobs.rs` `clean_temp`), Window Toss (`wins.rs` `toss_next`).
+- **Clean Installer & Fixed OTA:** `crates/shell/src/install.rs` (`SmoothDeskEXT.exe`, `Programs\SmoothDeskEXT`, `SmoothDeskEXT.lnk`, Uninstall key `SmoothDeskEXT`); `crates/shell/src/update.rs` & `app.rs` & `settings.rs` (live `%` + `MB` progress in `Stage::Fetching`, AV lock 4× retry in `place()`, ready/fail toast, cleans stray exe in data dir).
+
+---
+
+## 5. Intentional Removals / Behavior Changes vs Upstream
+- Removed forced `"Search with <engine>"` clutter on every query (`search.rs`; kept only on empty local results or explicit `? <query>`).
+- Removed hardcoded corner-pinning of `ShowDesktop` (`layout.rs` commit `631be459`; stays inline with the bar).
+- Removed automatic CI workflow runs on `main` pushes (`ci.yml` commit `70ebe1d8`) to avoid duplicate builds alongside tag-triggered releases.
+
+---
+
+## 6. Release Status
+- **Latest Live Build:** `v1.0.8` (`https://github.com/Not-RK/SmoothDeskEXT/releases/tag/v1.0.8`)
+- **Queued on `main` for `v1.0.9` (NOT built yet):**
+  - `98661962`: `Glass` (`Style::Mac`) frosted accent ambient glow backdrop (`backdrop.rs`)
+  - `0aa64ee3` + `c630132c`: `Alt+Space` → `wp` / `>wp` centered Wallpaper panel shortcut
+  - `0da971b1` + `f6ad03c1` + `c9a80915` + `6616c128`: `Win + Shift + W` global Wallpaper hotkey
+  - `631be459`: `ShowDesktop` inline placement (`layout.rs`)
