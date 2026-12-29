@@ -56,14 +56,43 @@ struct Selection {
 
 impl Selection {
     fn read() -> Self {
-        let pair = if std::env::var_os("WINRUST_STYLE").is_some() {
-            None // a process's existing preview override takes priority
-        } else {
+        if std::env::var_os("WINRUST_STYLE").is_none() {
             let names = windows_looks();
-            if let Some(l) = host(&names) { return Self { light: l.light, pair: Some([Style::Win11Light, Style::Normal].map(|style| { let mut colors = [u32::MAX; 7]; colors[4] = l.accent; Look { style, colors, opacity: 100 } })) }; }
-            if names.light.is_empty() || names.dark.is_empty() { None } else { find_pair(&names, &themes()) }
-        };
-        Self { light: pair.is_some() && windows_is_light(), pair }
+            if let Some(l) = host(&names) {
+                let dark_style = match l.style {
+                    1 => Style::Mac,
+                    2 => Style::Sakura,
+                    3 => Style::Lagoon,
+                    4 => Style::Ruby,
+                    _ if l.glass => Style::Mac,
+                    _ => Style::Win11Dark,
+                };
+                let light_style = match l.style {
+                    1 => Style::Mac,
+                    2 => Style::Sakura,
+                    3 => Style::Lagoon,
+                    4 => Style::Ruby,
+                    _ if l.glass => Style::Mac,
+                    _ => Style::Win11Light,
+                };
+                let opacity = if l.glass || l.style == 1 {
+                    ((l.tint * 100.0).round() as u8).clamp(35, 95)
+                } else {
+                    100
+                };
+                return Self {
+                    light: l.light,
+                    pair: Some([light_style, dark_style].map(|style| {
+                        let mut colors = [u32::MAX; 7];
+                        colors[4] = l.accent;
+                        Look { style, colors, opacity }
+                    })),
+                };
+            }
+            let pair = if names.light.is_empty() || names.dark.is_empty() { None } else { find_pair(&names, &themes()) };
+            return Self { light: pair.is_some() && windows_is_light(), pair };
+        }
+        Self { light: false, pair: None }
     }
 
     fn active(&self) -> Option<Look> {
