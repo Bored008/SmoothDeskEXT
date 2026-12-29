@@ -68,6 +68,8 @@ pub enum Msg {
     Wallpapers(Vec<String>),
     Wallhaven(Vec<WallItem>, bool, bool),
     Lyrics(String, Vec<LyricLine>),
+    MusicDeps(bool, bool),
+    MusicInstalling(bool),
     Say(String, String),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -481,6 +483,163 @@ pub fn clean_temp(link: &Link) {
         let mb = freed as f64 / (1024.0 * 1024.0);
         let msg = if mb >= 0.1 { format!("Freed {mb:.1} MB from Temp folders") } else { "Temp folders are already clean".into() };
         link.send(Msg::Say("Disk Clean".into(), msg));
+    });
+}
+
+const MPV_PIPE: &str = r"\\.\pipe\smooth-mpv";
+const NO_WIN: u32 = 0x0800_0000;
+
+fn find_bin(names: &[&str], extra: &[String]) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    for path in extra {
+        if std::path::Path::new(path).is_file() {
+            return Some(path.clone());
+        }
+    }
+    for n in names {
+        if let Ok(out) = std::process::Command::new("where.exe").arg(n).creation_flags(NO_WIN).output() {
+            if out.status.success() {
+                if let Some(line) = String::from_utf8_lossy(&out.stdout).lines().map(str::trim).find(|l| !l.is_empty()) {
+                    return Some(line.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn locate_ytdlp() -> Option<String> {
+    let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+    let extra = [format!(r"{local}\Microsoft\WinGet\Links\yt-dlp.exe")];
+    find_bin(&["yt-dlp.exe", "yt-dlp"], &extra)
+}
+
+fn locate_mpv() -> Option<String> {
+    let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+    let extra = [
+        r"C:\Program Files\MPV Player\mpv.exe".to_string(),
+        r"C:\Program Files\MPV Player\mpv.com".to_string(),
+        r"C:\Program Files (x86)\MPV Player\mpv.exe".to_string(),
+        format!(r"{local}\Programs\mpv\mpv.exe"),
+        format!(r"{local}\Microsoft\WinGet\Links\mpv.exe"),
+    ];
+    find_bin(&["mpv.exe", "mpv.com", "mpv"], &extra)
+}
+
+fn mpv_ipc(line: &str) -> bool {
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(MPV_PIPE)
+        .and_then(|mut f| f.write_all(line.as_bytes()))
+        .is_ok()
+}
+
+pub fn check_music_deps(link: &Link) {
+    let link = link.clone();
+    thread("music-deps", move || {
+        let yt = locate_ytdlp().is_some();
+        let mpv = locate_mpv().is_some();
+        link.send(Msg::MusicDeps(yt, mpv));
+    });
+}
+
+pub fn install_music_deps(link: &Link) {
+    let link = link.clone();
+    thread("music-install", move || {
+        use std::os::windows::process::CommandExt;
+        link.send(Msg::MusicInstalling(true));
+        let mut pkgs = vec![];
+        if locate_ytdlp().is_none() {
+            pkgs.push(("yt-dlp", "yt-dlp.yt-dlp"));
+        }
+        if locate_mpv().is_none() {
+            pkgs.push(("mpv", "shinchiro.mpv"));
+        }
+        if pkgs.is_empty() {
+            link.send(Msg::MusicDeps(true, true));
+            link.send(Msg::MusicInstalling(false));
+            link.send(Msg::Say("Music Bridge".into(), "yt-dlp and mpv are already installed".into()));
+            return;
+        }
+        link.send(Msg::Say("Music Bridge".into(), format!("Installing {} via winget...", pkgs.iter().map(|p| p.0).collect::<Vec<_>>().join(" & "))));
+        let mut failed = vec![];
+        for (name, id) in pkgs {
+            let ok = std::process::Command::new("winget.exe")
+                .args(["install", "-e", "--id", id, "--accept-package-agreements", "--accept-source-agreements", "--silent"])
+                .creation_flags(NO_WIN)
+                .status()
+                .is_ok_and(|s| s.success());
+            if !ok {
+                failed.push(name);
+            }
+        }
+        let (yt, mpv) = (locate_ytdlp().is_some(), locate_mpv().is_some());
+        link.send(Msg::MusicDeps(yt, mpv));
+        link.send(Msg::MusicInstalling(false));
+        let msg = if yt && mpv {
+            "Setup complete! Type \"m <song>\" in Alt+Space to stream".into()
+        } else {
+            format!("Install incomplete ({}) — try winget manually or restart", failed.join(", "))
+        };
+        link.send(Msg::Say("Music Bridge".into(), msg));
+    });
+}
+
+pub fn music_play(link: &Link, query: String) {
+    let link = link.clone();
+    thread("music-play", move || {
+        use std::os::windows::process::CommandExt;
+        let q = query.trim();
+        if q.is_empty() {
+            return;
+        }
+        let (Some(yt), Some(mpv)) = (locate_ytdlp(), locate_mpv()) else {
+            link.send(Msg::MusicDeps(locate_ytdlp().is_some(), locate_mpv().is_some()));
+            link.send(Msg::Say("Music Bridge".into(), "Install yt-dlp & mpv in Settings -> Home panel".into()));
+            return;
+        };
+        if mpv_ipc("{ \"command\": [\"quit\"] }\n") {
+            std::thread::sleep(Duration::from_millis(120));
+        }
+        let target = if q.starts_with("http://") || q.starts_with("https://") {
+            q.to_string()
+        } else {
+            format!("ytdl://ytsearch1:{q}")
+        };
+        let launched = std::process::Command::new(&mpv)
+            .args([
+                "--no-video",
+                "--really-quiet",
+                "--force-window=no",
+                "--ytdl=yes",
+                &format!("--script-opts=ytdl_hook-ytdl_path={yt}"),
+                &format!("--input-ipc-server={MPV_PIPE}"),
+                &target,
+            ])
+            .creation_flags(NO_WIN)
+            .spawn();
+        match launched {
+            Ok(_) => link.send(Msg::Say("Smooth Music".into(), format!("Streaming: {q}"))),
+            Err(_) => link.send(Msg::Say("Music Bridge".into(), "Could not start mpv".into())),
+        }
+    });
+}
+
+pub fn music_cmd(link: &Link, cmd: &'static str) {
+    let link = link.clone();
+    thread("music-cmd", move || {
+        let payload = match cmd {
+            "pause" => "{ \"command\": [\"cycle\", \"pause\"] }\n",
+            "stop" => "{ \"command\": [\"quit\"] }\n",
+            _ => return,
+        };
+        if mpv_ipc(payload) {
+            let label = if cmd == "stop" { "Music stopped" } else { "Toggled pause" };
+            link.send(Msg::Say("Smooth Music".into(), label.into()));
+        } else {
+            link.send(Msg::Say("Smooth Music".into(), "No active stream running".into()));
+        }
     });
 }
 
