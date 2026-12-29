@@ -338,6 +338,7 @@ pub fn hotkey_find(host: isize, on: bool) -> bool {
     unsafe {
         let hwnd = HWND(host as _);
         if on {
+            let _ = UnregisterHotKey(Some(hwnd), HOTKEY_FIND);
             RegisterHotKey(Some(hwnd), HOTKEY_FIND, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32).is_ok()
         } else {
             let _ = UnregisterHotKey(Some(hwnd), HOTKEY_FIND);
