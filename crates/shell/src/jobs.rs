@@ -35,6 +35,7 @@ pub enum Msg {
     Stats(os::stats::Stats),
     Top(Vec<os::stats::Process>),
     Release(crate::update::Answer),
+    FetchProgress(smooth_core::release::Version, u64, u64),
     /// The new version is here and works, or what went wrong.
     Fetched(Result<smooth_core::release::Version, String>),
     /// It has taken the place of this one, which can end.
