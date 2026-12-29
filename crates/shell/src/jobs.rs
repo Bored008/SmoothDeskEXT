@@ -69,6 +69,8 @@ pub enum Msg {
     Wallpapers(Vec<String>),
     Wallhaven(Vec<WallItem>, bool, bool),
     Lyrics(String, Vec<LyricLine>),
+    MusicTrack(Option<os::media::Track>),
+    MusicPaused,
     MusicDeps(bool, bool),
     MusicInstalling(bool),
     Say(String, String),
@@ -400,31 +402,67 @@ fn parse_lrc(raw: &str) -> Vec<LyricLine> {
     out
 }
 
+fn clean_song_title(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let (mut paren, mut bracket) = (0usize, 0usize);
+    for ch in raw.chars() {
+        match ch {
+            '(' => paren += 1,
+            ')' => paren = paren.saturating_sub(1),
+            '[' => bracket += 1,
+            ']' => bracket = bracket.saturating_sub(1),
+            _ if paren == 0 && bracket == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    out.split('|').next().unwrap_or(&out).trim().to_string()
+}
+
+fn extract_lyrics(v: &serde_json::Value) -> Option<Vec<LyricLine>> {
+    if let Some(s) = v.get("syncedLyrics").and_then(|x| x.as_str()) {
+        let parsed = parse_lrc(s);
+        if !parsed.is_empty() {
+            return Some(parsed);
+        }
+    }
+    v.get("plainLyrics")
+        .and_then(|x| x.as_str())
+        .map(|p| p.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| LyricLine { time: -1.0, text: l.to_string() }).collect())
+        .filter(|v: &Vec<LyricLine>| !v.is_empty())
+}
+
 pub fn lyrics(link: &Link, title: String, artist: String) {
     let link = link.clone();
     let key = format!("{title} - {artist}");
     let turn = LYRICS.fetch_add(1, SeqCst) + 1;
     thread("lyrics", move || {
-        let t = smooth_core::search::encode(title.trim());
+        let clean = clean_song_title(&title);
+        let t_raw = smooth_core::search::encode(title.trim());
+        let t_clean = smooth_core::search::encode(&clean);
         let a = smooth_core::search::encode(artist.trim());
-        let url = format!("https://lrclib.net/api/get?track_name={t}&artist_name={a}");
-        let lines = os::web::get(&url)
-            .ok()
-            .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-            .and_then(|v| {
-                if let Some(s) = v.get("syncedLyrics").and_then(|x| x.as_str()) {
-                    let parsed = parse_lrc(s);
-                    if !parsed.is_empty() {
-                        return Some(parsed);
-                    }
-                }
-                v.get("plainLyrics")
-                    .and_then(|x| x.as_str())
-                    .map(|p| p.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| LyricLine { time: -1.0, text: l.to_string() }).collect())
-            })
-            .unwrap_or_default();
+
+        let fetch_obj = |url: &str| -> Option<Vec<LyricLine>> {
+            os::web::get(url).ok().and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok()).and_then(|v| extract_lyrics(&v))
+        };
+
+        let mut lines = fetch_obj(&format!("https://lrclib.net/api/get?track_name={t_raw}&artist_name={a}"));
+        if lines.is_none() && clean != title.trim() {
+            lines = fetch_obj(&format!("https://lrclib.net/api/get?track_name={t_clean}&artist_name={a}"));
+        }
+        if lines.is_none() {
+            let q = smooth_core::search::encode(&format!("{clean} {}", artist.trim()).trim().to_string());
+            if let Some(arr) = os::web::get(&format!("https://lrclib.net/api/search?q={q}"))
+                .ok()
+                .and_then(|j| serde_json::from_str::<Vec<serde_json::Value>>(&j).ok())
+            {
+                lines = arr.iter().find_map(extract_lyrics);
+            }
+        }
+        if lines.is_none() {
+            lines = fetch_obj(&format!("https://clashgram.org/api/get?track_name={t_clean}&artist_name={a}"));
+        }
         if LYRICS.load(SeqCst) == turn {
-            link.send(Msg::Lyrics(key, lines));
+            link.send(Msg::Lyrics(key, lines.unwrap_or_default()));
         }
     });
 }
@@ -591,7 +629,8 @@ pub fn music_play(link: &Link, query: String) {
     let link = link.clone();
     thread("music-play", move || {
         use std::os::windows::process::CommandExt;
-        let q = query.trim();
+        use std::time::Instant;
+        let q = query.trim().to_string();
         if q.is_empty() {
             return;
         }
@@ -603,11 +642,57 @@ pub fn music_play(link: &Link, query: String) {
         if mpv_ipc("{ \"command\": [\"quit\"] }\n") {
             std::thread::sleep(Duration::from_millis(120));
         }
-        let target = if q.starts_with("http://") || q.starts_with("https://") {
-            q.to_string()
+        // Show instant loading state directly in the Music Pill and Home card.
+        link.send(Msg::MusicTrack(Some(os::media::Track {
+            app: "SmoothMusic".into(),
+            title: format!("Loading: {q}…"),
+            artist: "yt-dlp + mpv".into(),
+            cover: None,
+            playing: false,
+            position: 0.0,
+            duration: 0.0,
+            at: Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        })));
+        let search_arg = if q.starts_with("http://") || q.starts_with("https://") {
+            q.clone()
         } else {
-            format!("ytdl://ytsearch1:{q}")
+            format!("ytsearch1:{q}")
         };
+        let meta = std::process::Command::new(&yt)
+            .args(["--no-warnings", "--dump-single-json", "--no-playlist", &search_arg])
+            .creation_flags(NO_WIN)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok());
+
+        let (title, artist, duration, thumb_url, play_target) = if let Some(v) = &meta {
+            let entry = v.get("entries").and_then(|e| e.as_array()).and_then(|a| a.first()).unwrap_or(v);
+            let t = entry.get("title").and_then(|x| x.as_str()).unwrap_or(&q).to_string();
+            let a = entry
+                .get("artist")
+                .or_else(|| entry.get("channel"))
+                .or_else(|| entry.get("uploader"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("YouTube")
+                .to_string();
+            let d = entry.get("duration").and_then(|x| x.as_f64()).unwrap_or(0.0);
+            let th = entry.get("thumbnail").and_then(|x| x.as_str()).map(str::to_string);
+            let url = entry.get("webpage_url").and_then(|x| x.as_str()).map(str::to_string).unwrap_or_else(|| format!("ytdl://{search_arg}"));
+            (t, a, d, th, url)
+        } else {
+            (q.clone(), "yt-dlp + mpv".into(), 0.0, None, format!("ytdl://{search_arg}"))
+        };
+
+        let cover = thumb_url
+            .and_then(|u| os::web::fetch(&u, 4 << 20, |_| {}).ok())
+            .and_then(|b| os::image::decode(&b, 180).ok())
+            .map(Arc::new);
+
         let launched = std::process::Command::new(&mpv)
             .args([
                 "--no-video",
@@ -616,15 +701,41 @@ pub fn music_play(link: &Link, query: String) {
                 "--ytdl=yes",
                 &format!("--script-opts=ytdl_hook-ytdl_path={yt}"),
                 &format!("--input-ipc-server={MPV_PIPE}"),
-                &target,
+                &play_target,
             ])
             .creation_flags(NO_WIN)
             .spawn();
-        match launched {
-            Ok(_) => link.send(Msg::Say("Smooth Music".into(), format!("Streaming: {q}"))),
-            Err(_) => link.send(Msg::Say("Music Bridge".into(), "Could not start mpv".into())),
+
+        if launched.is_ok() {
+            link.send(Msg::MusicTrack(Some(os::media::Track {
+                app: "SmoothMusic".into(),
+                title,
+                artist,
+                cover,
+                playing: true,
+                position: 0.0,
+                duration,
+                at: Instant::now(),
+                can_next: false,
+                can_prev: false,
+                can_seek: duration > 0.0,
+                sources: 1,
+            })));
+        } else {
+            link.send(Msg::MusicTrack(None));
+            link.send(Msg::Say("Music Bridge".into(), "Could not start mpv".into()));
         }
     });
+}
+
+pub fn music_seek(secs: f64) {
+    thread("music-seek", move || {
+        let _ = mpv_ipc(&format!("{{ \"command\": [\"seek\", {secs:.1}, \"absolute\"] }}\n"));
+    });
+}
+
+pub fn music_stop_quiet() {
+    let _ = mpv_ipc("{ \"command\": [\"quit\"] }\n");
 }
 
 pub fn music_cmd(link: &Link, cmd: &'static str) {
@@ -636,10 +747,13 @@ pub fn music_cmd(link: &Link, cmd: &'static str) {
             _ => return,
         };
         if mpv_ipc(payload) {
-            let label = if cmd == "stop" { "Music stopped" } else { "Toggled pause" };
-            link.send(Msg::Say("Smooth Music".into(), label.into()));
-        } else {
-            link.send(Msg::Say("Smooth Music".into(), "No active stream running".into()));
+            if cmd == "stop" {
+                link.send(Msg::MusicTrack(None));
+            } else {
+                link.send(Msg::MusicPaused);
+            }
+        } else if cmd == "stop" {
+            link.send(Msg::MusicTrack(None));
         }
     });
 }
