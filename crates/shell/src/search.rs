@@ -89,7 +89,7 @@ pub fn pins_changed(st: &mut State) {
 }
 pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 59);
+    let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 700);
     h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
     h
 }
@@ -106,6 +106,51 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         let at = std::path::Path::new(&p);
         let (name, dir) = (at.file_name().unwrap_or(at.as_os_str()).to_string_lossy(), at.parent().map(|d| d.to_string_lossy()).unwrap_or_default());
         return vec![hit(&name, &dir, IconRef::Glyph(g::FILE), tr("File"), Act::Url(p.clone()), 58)];
+    }
+    // Drive letters (`d:`) and common user folders (`downloads`, `desktop`, ...).
+    if let Some((label, path)) = smooth_platform::files::drive_or_folder(q) {
+        let icon = if path.len() <= 3 { g::DISK } else { g::FOLDER };
+        let mut h = hit(&label, &path, IconRef::Glyph(icon), tr("Folder"), Act::Url(path.clone()), 995);
+        h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(path))];
+        v.push(h);
+        return v;
+    }
+    // Explicit web prefix (`? query`).
+    if let Some(web_q) = q.strip_prefix('?').map(str::trim).filter(|s| !s.is_empty()) {
+        let e = st.cfg.search.engine;
+        return vec![hit(web_q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(web_q)), 1000)];
+    }
+    let commands: [(&'static str, char, Act); 15] = [
+        ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
+        ("Lock", g::LOCK, Act::Session(Session::Lock)),
+        ("Sleep", g::MOON, Act::Session(Session::Sleep)),
+        ("Restart", g::RESTART, Act::Session(Session::Restart)),
+        ("Shut down", g::POWER, Act::Session(Session::ShutDown)),
+        ("Sign out", g::SIGN_OUT, Act::Session(Session::SignOut)),
+        ("Focus", g::FOCUS, Act::Focus),
+        ("Quick settings", g::SETTINGS, Act::Open(What::Quick(Quick::Main))),
+        ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
+        ("OCR (Copy text)", g::PICTURE, Act::Ocr),
+        ("Clean temp files", g::DELETE, Act::CleanTemp),
+        ("Wallpaper", g::PICTURE, Act::Url("ms-settings:personalization-background".into())),
+        ("Clipboard", g::STASH, Act::Open(What::Clips)),
+        ("Colour picker", g::PICKER, Act::ColorPicker),
+        ("Weather", g::SUN, Act::Open(What::Weather)),
+    ];
+    // Raycast/PowerToys-style command mode (`>` or `>lock`, `>clean`, `>ocr`).
+    if let Some(cmd_q) = q.strip_prefix('>').map(str::trim) {
+        for (name, glyph, act) in commands {
+            if name == "Weather" && st.weather.is_none() {
+                continue;
+            }
+            if cmd_q.is_empty() {
+                v.push(hit(name, smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, 500));
+            } else if let Some(s) = search::score(cmd_q, tr(name)).max(search::score(cmd_q, name)) {
+                v.push(hit(name, smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s));
+            }
+        }
+        sort(&mut v);
+        return v;
     }
     if let Some(x) = calc::eval(q, smooth_platform::util::decimal_comma()) {
         let s = calc::show(x);
@@ -125,33 +170,24 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, &a.id, s + known));
         }
     }
-    let commands: [(&'static str, char, Act); 12] = [
-        ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
-        ("Lock", g::LOCK, Act::Session(Session::Lock)),
-        ("Sleep", g::MOON, Act::Session(Session::Sleep)),
-        ("Restart", g::RESTART, Act::Session(Session::Restart)),
-        ("Shut down", g::POWER, Act::Session(Session::ShutDown)),
-        ("Sign out", g::SIGN_OUT, Act::Session(Session::SignOut)),
-        ("Focus", g::FOCUS, Act::Focus),
-        ("Quick settings", g::SETTINGS, Act::Open(What::Quick(Quick::Main))),
-        ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
-        ("Clipboard", g::STASH, Act::Open(What::Clips)),
-        ("Colour picker", g::PICKER, Act::ColorPicker),
-        ("Weather", g::SUN, Act::Open(What::Weather)),
-    ];
     for (name, glyph, act) in commands {
         if name == "Weather" && st.weather.is_none() {
             continue;
         }
-        if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
-            v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
+        let label = if smooth_core::i18n::known(name) { tr(name) } else { name };
+        if let Some(s) = search::score(q, label).max(search::score(q, name)) {
+            v.push(hit(label, smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
         }
     }
+    let mut page_hits = vec![];
     for (name, url, glyph) in PAGES {
         if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
-            v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
+            page_hits.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
         }
     }
+    sort(&mut page_hits);
+    page_hits.truncate(3);
+    v.extend(page_hits);
     v.extend(crate::tools::hits(st, q));
     for w in &st.wins {
         if q.chars().count() >= 3 {
@@ -164,8 +200,11 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some(u) = search::as_url(q) {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
-    let e = st.cfg.search.engine;
-    v.push(hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
+    // Keep search clean: only fall back to web search when nothing local matched.
+    if v.is_empty() {
+        let e = st.cfg.search.engine;
+        v.push(hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
+    }
     sort(&mut v);
     v
 }
