@@ -77,11 +77,6 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.glow = None;
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
-        // Without words on it, it says them when pointed at.
-        s.tip = match i {
-            Island::ShowDesktop => Some(s.label.clone()),
-            _ => None,
-        };
     }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
@@ -146,8 +141,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
-        Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Status | Island::Apps | Island::Tray => None,
+        Island::Status | Island::Apps | Island::Tray | Island::ShowDesktop => None,
     }
 }
 
@@ -267,7 +261,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
-        Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
+        Island::ShowDesktop => return,
         Island::Status => {
             f.gap(4.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -316,7 +310,22 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(7.0);
                 f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
             });
-            f.gap(4.0);
+            if st.cfg.bar.order.contains(&Island::ShowDesktop) {
+                // The end of the Windows 11 taskbar: a thin divider, then a narrow strip that shows the desktop.
+                f.gap(2.0);
+                f.add(18.0, |ui, r| {
+                    let c = ui.c;
+                    ui.p.fill(rect(r.x, r.cy() - 9.0, 1.0, 18.0), 0.5, c.line);
+                    let hit = rect(r.x + 4.0, 4.0, r.w - 4.0, r.h - 8.0);
+                    let label = super::settings::island_name(Island::ShowDesktop);
+                    let s = ui.spot(hit, label, 7.0, Act::ShowDesktop);
+                    s.alt = Act::Open(What::Menu(Menu::Bar));
+                    s.tip = Some(label.into());
+                });
+                f.gap(4.0);
+            } else {
+                f.gap(4.0);
+            }
             return;
         }
         _ => {}
@@ -740,11 +749,11 @@ pub fn code(ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn show_desktop_is_a_button_without_a_panel() {
+    fn show_desktop_is_part_of_the_status_pill() {
         use super::*;
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let st = State::new(Default::default(), look);
-        assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
+        assert!(whole(&st, Island::ShowDesktop).is_none());
     }
 
     #[test]

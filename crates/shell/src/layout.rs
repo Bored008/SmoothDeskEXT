@@ -19,7 +19,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let hide_pill = st.cfg.bar.hide_idle_pill && st.pill() == crate::state::Pill::Idle && grown.is_none_or(|g| g.0 != Island::Pill);
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-    let mut items: Vec<_> = order.iter().filter(|i| !(hide_pill && **i == Island::Pill)).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    // Show desktop lives at the end of the status pill, not as an island of its own.
+    let mut items: Vec<_> = order.iter().filter(|i| !(hide_pill && **i == Island::Pill) && **i != Island::ShowDesktop).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // The apps take what the others leave.
@@ -39,7 +40,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
-    // Keep every island (including ShowDesktop) inline with the rest of the bar in the user's chosen order.
+    // Keep every island inline with the rest of the bar in the user's chosen order.
     let mut placed = row(&items, ctx.w, GAP);
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
@@ -210,13 +211,19 @@ mod tests {
         }
     }
     #[test]
-    fn the_button_for_the_desktop_stays_inline() {
+    fn show_desktop_lives_at_the_end_of_the_status_pill() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1536.4, 864.0);
+        st.cfg.bar.order.retain(|i| *i != Island::ShowDesktop);
+        let without = bar::size(&st, &sh, ctx, Island::Status).0;
+        let places = islands(&st, &sh, &mut ctx, None);
+        assert!(places.iter().all(|(i, _)| *i != Island::ShowDesktop));
         st.cfg.bar.order.push(Island::ShowDesktop);
-        let after = islands(&st, &sh, &mut ctx, None);
-        assert_eq!(after[after.len() - 1].0, Island::ShowDesktop);
-        assert_eq!(after[after.len() - 2].1.right() + GAP, after[after.len() - 1].1.x);
+        let with = bar::size(&st, &sh, ctx, Island::Status).0;
+        assert!(with > without, "{with} > {without}");
+        let places = islands(&st, &sh, &mut ctx, None);
+        assert!(places.iter().all(|(i, _)| *i != Island::ShowDesktop));
+        assert_eq!(places.iter().find(|(i, _)| *i == Island::Status).unwrap().1.w, with);
     }
     #[test]
     fn a_full_bar_gives_up_widgets_before_apps() {
