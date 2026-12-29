@@ -981,6 +981,16 @@ impl App {
             Msg::Track(t) => {
                 self.heard.track = t;
                 self.tune();
+                if self.st.lyrics_on {
+                    if let Some(tr) = &self.st.track {
+                        let key = format!("{} - {}", tr.title, tr.artist);
+                        if self.st.lyrics_key != key {
+                            self.st.lyrics.clear();
+                            self.st.lyrics_key = key;
+                            jobs::lyrics(&self.link, tr.title.clone(), tr.artist.clone());
+                        }
+                    }
+                }
             }
             Msg::Levels(v) => {
                 let playing = st.track.as_ref().is_some_and(|t| t.playing);
@@ -1207,6 +1217,11 @@ impl App {
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
+            }
+            Msg::Lyrics(key, lines) => {
+                st.lyrics_key = key;
+                st.lyrics = lines;
+                self.dirty |= topic::HOME;
             }
             Msg::Wallhaven(v, append, has_more) => {
                 st.wall_loading = false;

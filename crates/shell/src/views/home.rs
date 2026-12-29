@@ -42,7 +42,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
     if h.media && st.track.is_some() {
-        y += 116.0 + 10.0;
+        y += 116.0 + 10.0 + if st.lyrics_on { 58.0 } else { 0.0 };
     }
     if h.timer {
         y += timer_height(st) + 10.0;
@@ -76,6 +76,10 @@ pub fn draw(ui: &mut Ui) {
 
     if h.media && st.track.is_some() {
         media(ui, a.cut_top(116.0));
+        if st.lyrics_on {
+            a.cut_top(6.0);
+            lyrics_strip(ui, a.cut_top(52.0));
+        }
         a.cut_top(10.0);
     }
     if h.timer {
@@ -137,6 +141,28 @@ pub fn draw(ui: &mut Ui) {
     }
 }
 
+fn lyrics_strip(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    ui.p.fill(r, 12.0, c.card);
+    let inner = r.inset(12.0, 6.0);
+    if st.lyrics.is_empty() {
+        ui.center("No synced lyrics", inner, 12.0, 500, c.dim);
+        return;
+    }
+    let now = st.track.as_ref().map_or(0.0, |t| t.now());
+    let idx = if st.lyrics[0].time < 0.0 {
+        0
+    } else {
+        st.lyrics.iter().rposition(|l| l.time <= now).unwrap_or(0)
+    };
+    let cur = &st.lyrics[idx].text;
+    let next = st.lyrics.get(idx + 1).map(|l| l.text.as_str()).unwrap_or("");
+    ui.text(cur, rect(inner.x, inner.y, inner.w, 20.0), 12.5, 600, c.accent);
+    if !next.is_empty() {
+        ui.text(next, rect(inner.x, inner.y + 20.0, inner.w, 18.0), 11.5, 400, c.dim);
+    }
+}
+
 fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
@@ -154,6 +180,8 @@ fn media(ui: &mut Ui, r: Rect) {
     ui.spot(cover, tr("Open the player"), 13.0, Act::OpenPlayer);
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
+    let lb = top.cut_right(54.0);
+    ui.button(rect(lb.x, lb.y + 2.0, 50.0, 24.0), None, "Lyrics", if st.lyrics_on { Kind::Primary } else { Kind::Normal }, Act::ToggleLyrics);
     if t.sources > 1 {
         let b = top.cut_right(30.0);
         ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));

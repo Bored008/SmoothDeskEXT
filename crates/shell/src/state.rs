@@ -243,6 +243,7 @@ pub enum Act {
     WallTab(WallTab),
     WallSort(WallSort),
     WallMore,
+    ToggleLyrics,
     ScreenDay(i64),
     Url(String),
     /// A line as for the Run window, and whether as administrator.
@@ -423,6 +424,9 @@ pub struct State {
     pub wall_page: u32,
     pub wall_loading: bool,
     pub wall_more: bool,
+    pub lyrics_on: bool,
+    pub lyrics_key: String,
+    pub lyrics: Vec<crate::jobs::LyricLine>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
 
@@ -522,6 +526,9 @@ impl State {
             wall_page: 1,
             wall_loading: false,
             wall_more: true,
+            lyrics_on: false,
+            lyrics_key: String::new(),
+            lyrics: vec![],
             recent: vec![],
             timer: None,
             tab: Tab::Stash,

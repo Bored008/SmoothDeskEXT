@@ -67,6 +67,7 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     Wallhaven(Vec<WallItem>, bool, bool),
+    Lyrics(String, Vec<LyricLine>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
@@ -357,6 +358,69 @@ pub fn wallhaven(link: &Link, query: String, sort: &str, page: u32, append: bool
             .unwrap_or_default();
         if WALLHAVEN.load(SeqCst) == turn {
             link.send(Msg::Wallhaven(items, append, has_more));
+        }
+    });
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LyricLine {
+    pub time: f64,
+    pub text: String,
+}
+
+static LYRICS: AtomicU64 = AtomicU64::new(0);
+
+fn parse_lrc(raw: &str) -> Vec<LyricLine> {
+    let mut out = vec![];
+    for line in raw.lines() {
+        let mut rest = line.trim();
+        let mut times = vec![];
+        while let Some(after) = rest.strip_prefix('[') {
+            let Some(end) = after.find(']') else { break };
+            let tag = &after[..end];
+            if let Some((m, s)) = tag.split_once(':') {
+                if let (Ok(mm), Ok(ss)) = (m.trim().parse::<f64>(), s.trim().parse::<f64>()) {
+                    times.push(mm * 60.0 + ss);
+                }
+            }
+            rest = after[end + 1..].trim_start();
+        }
+        let text = rest.trim();
+        if !text.is_empty() && !times.is_empty() {
+            for time in times {
+                out.push(LyricLine { time, text: text.to_string() });
+            }
+        }
+    }
+    out.sort_by(|a, b| a.time.total_cmp(&b.time));
+    out
+}
+
+pub fn lyrics(link: &Link, title: String, artist: String) {
+    let link = link.clone();
+    let key = format!("{title} - {artist}");
+    let turn = LYRICS.fetch_add(1, SeqCst) + 1;
+    thread("lyrics", move || {
+        let t = smooth_core::search::encode(title.trim());
+        let a = smooth_core::search::encode(artist.trim());
+        let url = format!("https://lrclib.net/api/get?track_name={t}&artist_name={a}");
+        let lines = os::web::get(&url)
+            .ok()
+            .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
+            .and_then(|v| {
+                if let Some(s) = v.get("syncedLyrics").and_then(|x| x.as_str()) {
+                    let parsed = parse_lrc(s);
+                    if !parsed.is_empty() {
+                        return Some(parsed);
+                    }
+                }
+                v.get("plainLyrics")
+                    .and_then(|x| x.as_str())
+                    .map(|p| p.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| LyricLine { time: -1.0, text: l.to_string() }).collect())
+            })
+            .unwrap_or_default();
+        if LYRICS.load(SeqCst) == turn {
+            link.send(Msg::Lyrics(key, lines));
         }
     });
 }

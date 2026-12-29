@@ -398,6 +398,20 @@ impl App {
                     self.dirty |= topic::WALL;
                 }
             }
+            Act::ToggleLyrics => {
+                self.st.lyrics_on ^= true;
+                if self.st.lyrics_on {
+                    if let Some(t) = &self.st.track {
+                        let key = format!("{} - {}", t.title, t.artist);
+                        if self.st.lyrics_key != key {
+                            self.st.lyrics.clear();
+                            self.st.lyrics_key = key;
+                            crate::jobs::lyrics(&self.link, t.title.clone(), t.artist.clone());
+                        }
+                    }
+                }
+                self.dirty |= topic::HOME;
+            }
             Act::WallMore => {
                 if !self.st.wall_loading && self.st.wall_more {
                     self.st.wall_page += 1;
