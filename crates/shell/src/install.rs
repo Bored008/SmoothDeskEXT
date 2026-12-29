@@ -21,7 +21,8 @@ type Done = windows::core::Result<()>;
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Task Manager's switch for it.
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smooth Desktop";
+const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SmoothDeskEXT";
+const EXE_NAME: &str = "SmoothDeskEXT.exe";
 
 fn exe() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
@@ -139,10 +140,10 @@ fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
 }
 fn home() -> PathBuf {
-    folder("LOCALAPPDATA", r"Programs\Smooth Desktop")
+    folder("LOCALAPPDATA", r"Programs\SmoothDeskEXT")
 }
 fn shortcut() -> PathBuf {
-    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Smooth Desktop.lnk")
+    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\SmoothDeskEXT.lnk")
 }
 
 /// Ask the running copy to leave, and wait until its file is free.
@@ -161,7 +162,7 @@ fn stop(file: &Path) -> Done {
 pub fn install() -> Done {
     // Shortcuts are written by a COM object.
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
-    let (from, to) = (exe(), home().join("smooth-desktop.exe"));
+    let (from, to) = (exe(), home().join(EXE_NAME));
     if from != to {
         stop(&to)?;
         std::fs::create_dir_all(home()).map_err(wrong)?;
@@ -171,7 +172,7 @@ pub fn install() -> Done {
     apps::write_link(&shortcut(), &path, "", tr("A shell for Windows 11"))?;
     let size = to.metadata().map(|m| m.len() / 1024).unwrap_or(0) as u32;
     for (k, v) in [
-        ("DisplayName", APP),
+        ("DisplayName", "SmoothDeskEXT"),
         ("DisplayVersion", env!("CARGO_PKG_VERSION")),
         ("Publisher", env!("CARGO_PKG_AUTHORS")),
         ("DisplayIcon", &path),
@@ -195,7 +196,7 @@ pub fn install() -> Done {
 
 /// Another version runs from the same file now: Installed apps should say so.
 pub fn updated() {
-    if exe() == home().join("smooth-desktop.exe") && util::reg_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion").is_some() {
+    if exe() == home().join(EXE_NAME) && util::reg_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion").is_some() {
         let _ = util::reg_set_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion", env!("CARGO_PKG_VERSION"));
     }
 }
@@ -206,7 +207,7 @@ pub fn uninstall() -> Done {
     if ask(tr("Remove Smooth Desktop from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return Ok(());
     }
-    let to = home().join("smooth-desktop.exe");
+    let to = home().join(EXE_NAME);
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
     crate::parts::give_folders();
