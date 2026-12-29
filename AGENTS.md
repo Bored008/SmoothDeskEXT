@@ -33,7 +33,7 @@
 
 ## 3. Repository & Crate Structure
 ```text
-Cargo.toml                  # Workspace root (current version: 1.0.8)
+Cargo.toml                  # Workspace root (current version: 1.0.9)
 .github/workflows/ci.yml    # PR / manual test workflow
 .github/workflows/release.yml # Single v* tag release pipeline (test + release exe + SHA256)
 crates/
@@ -130,9 +130,11 @@ crates/
 
 ## 6. Release Status
 - **Latest Live Build:** `v1.0.8` (`https://github.com/Not-RK/SmoothDeskEXT/releases/tag/v1.0.8`)
-- **Queued on `main` for `v1.0.9` (NOT built yet):**
+- **Prepared on `main` for `v1.0.9` (version bumped to `1.0.9` in `Cargo.toml` + `Cargo.lock`, CI green, NOT tagged yet — tag only after explicit user confirmation):**
   - `98661962`: `Glass` (`Style::Mac`) frosted accent ambient glow backdrop (`backdrop.rs`)
   - `0aa64ee3` + `c630132c`: `Alt+Space` → `wp` / `>wp` centered Wallpaper panel shortcut
   - `0da971b1` + `f6ad03c1` + `c9a80915` + `6616c128`: `Win + Shift + W` global Wallpaper hotkey
   - `631be459`: `ShowDesktop` inline placement (`layout.rs`)
-  - Post-1.0.8 fixes: CI/release also run `-p smooth-shell` and `-p smooth-platform` tests, `Cargo.lock` synced to workspace version, `Win+Shift+W` hook fallback (`keys::WALL` + `app.rs`), translated `wp` row title, `everything_has_a_translation` no longer mistakes `push_str("&q=")` for a translation call, Home media hover glow kept 4 px clear of the player button, `CHANGELOG.md` 1.0.1-1.0.8 entries + this release checklist.
+  - `8f322eb`: README features refresh; `e272eb8`: AGENTS.md engineering & handoff guide
+  - Post-1.0.8 fixes: CI/release also run `-p smooth-shell` and `-p smooth-platform` tests, `Cargo.lock` synced to workspace version, `Win+Shift+W` hook fallback (`keys::WALL` + `app.rs`), translated `wp` row title, `everything_has_a_translation` no longer mistakes `push_str("&q=")` for a translation call, Home media hover glow kept 4 px clear of the player button, `CHANGELOG.md` 1.0.1-1.0.9 entries + this release checklist.
+  - Next steps: push `v1.0.9` tag ONLY after user says yes; `release.yml` re-runs all tests, builds `SmoothDeskEXT.exe`, writes `SHA256SUMS.txt`, and creates the GitHub Release.

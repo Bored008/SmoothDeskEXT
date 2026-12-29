@@ -1,5 +1,26 @@
 # Changes
 
+## 1.0.9
+
+### New
+
+- `Alt+Space` → `wp` / `>wp` opens the Local & Wallhaven wallpaper panel; it centers when the `Wallpaper` island is not on the bar.
+- Global `Win+Shift+W` hotkey toggles the wallpaper panel, with a keyboard-hook fallback when the native hotkey is already taken.
+
+### Better
+
+- Glass style (`Style::Mac`) companion windows (built-in File Explorer and Task Manager) paint the same frosted accent ambient glows as the shell.
+- `Show Desktop` stays inline in the bar order instead of being pinned to the screen corner.
+- `CHANGELOG.md` now includes 1.0.1–1.0.8, and `AGENTS.md` documents the release checklist.
+- CI and release workflows now also run `smooth-shell` and `smooth-platform` tests.
+
+### Fixed
+
+- The `wp` search row uses the translated `Wallpaper` title.
+- `everything_has_a_translation` no longer mistakes `push_str("&q=")` for a translation call.
+- The Home media card's `Open the player` hover glow no longer touches the `Another player` button.
+- `Cargo.lock` workspace versions now match `Cargo.toml`.
+
 ## 1.0.8
 
 ### New
