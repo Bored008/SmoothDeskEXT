@@ -246,6 +246,7 @@ pub enum Act {
     ToggleLyrics,
     MusicPlay(String),
     MusicCmd(&'static str),
+    MusicStop,
     MusicCheck,
     MusicInstall,
     Ocr,
