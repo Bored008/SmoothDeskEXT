@@ -185,6 +185,11 @@ fn media(ui: &mut Ui, r: Rect) {
     ui.spot(cover, tr("Open the player"), 13.0, Act::OpenPlayer);
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
+    if t.app == "SmoothMusic" {
+        let stop_r = top.cut_right(28.0);
+        ui.icon_button(rect(stop_r.x + 2.0, top.cy() - 13.0, 26.0, 26.0), g::CLOSE, "Stop music", Act::MusicStop);
+        top.cut_right(4.0);
+    }
     let lb = top.cut_right(56.0);
     ui.button(rect(lb.x, top.cy() - 13.0, 56.0, 26.0), None, "Lyrics", if st.lyrics_on { Kind::Primary } else { Kind::Normal }, Act::ToggleLyrics);
     top.cut_right(6.0);
