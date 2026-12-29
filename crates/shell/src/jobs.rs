@@ -515,7 +515,14 @@ pub fn files(link: &Link, query: String) {
             }
             return;
         }
-        // What is in memory first, then what only the index of Windows knows.
+        // Try voidtools Everything IPC first (instant across all drives, zero extra RAM/bundling).
+        if let Some(ev) = os::files::everything(&query, MAX) {
+            if !ev.is_empty() && current() {
+                link.send(Msg::Files(query, ev));
+                return;
+            }
+        }
+        // Fallback: what is in memory first, then what only the index of Windows knows.
         let mut hits = os::files::quick(&query, MAX);
         if !hits.is_empty() && current() {
             link.send(Msg::Files(query.clone(), hits.clone()));
