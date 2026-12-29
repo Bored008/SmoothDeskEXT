@@ -488,7 +488,7 @@ impl Overlay {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
                 What::Find => layout::upper(cx.ctx, s),
-                w if in_the_middle(w) => layout::middle(cx.ctx, s),
+                w if in_the_middle(w) || (matches!(w, What::Widget(Island::Wallpaper)) && p.from.w <= 1.0) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
