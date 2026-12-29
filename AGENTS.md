@@ -129,12 +129,13 @@ crates/
 ---
 
 ## 6. Release Status
-- **Latest Live Build:** `v1.0.8` (`https://github.com/Not-RK/SmoothDeskEXT/releases/tag/v1.0.8`)
-- **Prepared on `main` for `v1.0.9` (version bumped to `1.0.9` in `Cargo.toml` + `Cargo.lock`, CI green, NOT tagged yet — tag only after explicit user confirmation):**
+- **Latest Live Build:** `v1.0.9` (`https://github.com/Not-RK/SmoothDeskEXT/releases/tag/v1.0.9`) — published, non-draft/non-prerelease, OTA-ready (`SmoothDeskEXT.exe` + `SHA256SUMS.txt`, asset `digest: sha256:166b66b8bf7768cd94b6ce436659c30c8bce0d485e1d93e214164c914111baa3`).
+- **Included in `v1.0.9` (tag `v1.0.9` at `71a3fbc`; release run `52537879233` green):**
   - `98661962`: `Glass` (`Style::Mac`) frosted accent ambient glow backdrop (`backdrop.rs`)
   - `0aa64ee3` + `c630132c`: `Alt+Space` → `wp` / `>wp` centered Wallpaper panel shortcut
   - `0da971b1` + `f6ad03c1` + `c9a80915` + `6616c128`: `Win + Shift + W` global Wallpaper hotkey
   - `631be459`: `ShowDesktop` inline placement (`layout.rs`)
   - `8f322eb`: README features refresh; `e272eb8`: AGENTS.md engineering & handoff guide
   - Post-1.0.8 fixes: CI/release also run `-p smooth-shell` and `-p smooth-platform` tests, `Cargo.lock` synced to workspace version, `Win+Shift+W` hook fallback (`keys::WALL` + `app.rs`), translated `wp` row title, `everything_has_a_translation` no longer mistakes `push_str("&q=")` for a translation call, Home media hover glow kept 4 px clear of the player button, `CHANGELOG.md` 1.0.1-1.0.9 entries + this release checklist.
-  - Next steps: push `v1.0.9` tag ONLY after user says yes; `release.yml` re-runs all tests, builds `SmoothDeskEXT.exe`, writes `SHA256SUMS.txt`, and creates the GitHub Release.
+  - OTA: `general.updates` defaults to `true`; `update.rs` checks GitHub `/releases/latest`, requires `SmoothDeskEXT.exe` with `sha256:` asset digest and size `1..=64 MiB`, picks it only when `Version(tag) > own`, verifies SHA-256, trial-runs `--version`, then swaps on idle with rollback. `v1.0.9` release was verified OTA-eligible against the live API, and downloaded exe SHA-256 matches `SHA256SUMS.txt` (`166b66b8...baa3`, 11,494,912 bytes).
+  - Next steps: bump `Cargo.toml` + `Cargo.lock` + `CHANGELOG.md` for the next version, get CI green, and push the next `v*` tag ONLY after explicit user confirmation; `release.yml` re-runs all tests, builds `SmoothDeskEXT.exe`, writes `SHA256SUMS.txt`, and publishes the GitHub Release (keeping it non-draft/non-prerelease so OTA picks it up).
