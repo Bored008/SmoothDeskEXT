@@ -33,6 +33,10 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
+choice!(
+    /// Style of the music-reactive visualizer around the taskbar pills.
+    VisualizerStyle { Glow, Bars, Wave, Border }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -189,6 +193,8 @@ pub struct Bar {
     pub middle_click_closes: bool,
     pub labels: bool,
     pub hide_idle_pill: bool,
+    pub visualizer: bool,
+    pub visualizer_style: VisualizerStyle,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
@@ -328,6 +334,8 @@ impl Default for Bar {
             middle_click_closes: false,
             labels: true,
             hide_idle_pill: false,
+            visualizer: false,
+            visualizer_style: VisualizerStyle::Glow,
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
