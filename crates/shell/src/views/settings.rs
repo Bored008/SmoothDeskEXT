@@ -226,6 +226,11 @@ fn rows(l: &mut List, p: Page) {
                 tr("Live blurs what is behind; wallpaper costs less"),
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );
+            l.pick(
+                "Files & Tasks style",
+                "Theme and blur for File Manager and Task Manager",
+                picks!(cfg.look.parts, look.parts; "Auto" => PartsStyle::Default, "Glass" => PartsStyle::Glass, "Sakura" => PartsStyle::Sakura, "Lagoon" => PartsStyle::Lagoon, "Ruby" => PartsStyle::Ruby),
+            );
             if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
@@ -307,6 +312,19 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
+            l.section("Music Bridge (yt-dlp + mpv)");
+            let status_sub = match st.music_deps {
+                Some((true, true)) => "yt-dlp: Installed  •  mpv: Installed (Ready)".to_string(),
+                Some((yt, mpv)) => format!("yt-dlp: {}  •  mpv: {}", if yt { "Installed" } else { "Missing" }, if mpv { "Installed" } else { "Missing" }),
+                None => "Click Check to verify yt-dlp & mpv on this PC".to_string(),
+            };
+            l.button("Required tools", &status_sub, "Check", Act::MusicCheck);
+            if st.music_installing {
+                l.note("Installing missing tools via winget in the background...");
+            } else if matches!(st.music_deps, Some((false, _) | (_, false))) {
+                l.button("One-click setup", "Download & install missing tools via winget", "Install missing", Act::MusicInstall);
+            }
+            l.note("Alt+Space: type \"m <song>\" to stream audio, or \">pause\" / \">stop\" to control.");
         }
         Page::Search => {
             l.section(tr("Search"));
