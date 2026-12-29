@@ -6,10 +6,10 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
-use smooth_compose::parts::{Frame, Lens};
+use smooth_compose::parts::{BarViz, Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Coming, Gfx, GlassStyle, Layer, Path, Shape, Thumbs};
-use smooth_core::config::{Edge, Hide, Island};
+use smooth_core::config::{Edge, Hide, Island, VisualizerStyle};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -153,6 +153,8 @@ pub struct Overlay {
     strip: Option<Strip>,
     strip_at: Option<Instant>,
     pub bar: Vec<(Island, Surface)>,
+    /// Music-reactive visualizer drawn around the taskbar pills while playing.
+    viz: Option<(u8, Vec<(Rect, f32)>, BarViz)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
     pop: Option<Surface>,
@@ -222,6 +224,7 @@ impl Overlay {
             strip: None,
             strip_at: None,
             bar: vec![],
+            viz: None,
             carriers: vec![],
             pop: None,
             sheet: None,
@@ -428,6 +431,49 @@ impl Overlay {
             s.glass.pop_out(motion.popover())?;
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
             self.leaving.push((s, c));
+        }
+
+        // Update taskbar audio visualizer (only shown when enabled and music is actively playing).
+        let viz_on = st.cfg.bar.visualizer && st.track.as_ref().is_some_and(|t| t.playing) && !self.kept_off && self.side.shows(Island::Apps);
+        if viz_on {
+            let mode = match st.cfg.bar.visualizer_style {
+                VisualizerStyle::Glow => 0,
+                VisualizerStyle::Bars => 1,
+                VisualizerStyle::Wave => 2,
+                VisualizerStyle::Border => 3,
+            };
+            let pills: Vec<(Rect, f32)> = self
+                .bar
+                .iter()
+                .filter(|(i, _)| self.side.shows(*i))
+                .map(|(i, s)| (px(s.rect, self.scale), views::radius(&What::Island(*i), s.rect) * self.scale))
+                .collect();
+            let col = views::bar::music_color(st);
+            let rebuild = match &self.viz {
+                Some((m, old_pills, _)) => *m != mode || *old_pills != pills,
+                None => true,
+            };
+            if rebuild {
+                if let Some((_, _, prev)) = self.viz.take() {
+                    let _ = self.bars.Children().and_then(|c| c.Remove(&prev.visual));
+                }
+                if !pills.is_empty() {
+                    let bottom = st.cfg.bar.edge == Edge::Bottom;
+                    if let Ok(v) = BarViz::new(&self.gfx, size, mode, &pills, col, self.scale, bottom) {
+                        if matches!(mode, 0 | 3) {
+                            let _ = self.bars.Children().and_then(|c| c.InsertAtBottom(&v.visual));
+                        } else {
+                            let _ = self.bars.Children().and_then(|c| c.InsertAtTop(&v.visual));
+                        }
+                        let _ = v.set(&st.levels, Duration::from_millis(60));
+                        self.viz = Some((mode, pills, v));
+                    }
+                }
+            } else if let Some((_, _, v)) = &self.viz {
+                let _ = v.color(&self.gfx, col);
+            }
+        } else if let Some((_, _, prev)) = self.viz.take() {
+            let _ = self.bars.Children().and_then(|c| c.Remove(&prev.visual));
         }
 
         if first {
@@ -754,9 +800,12 @@ impl Overlay {
         for (_, s) in &self.bar {
             s.page.levels(v, time);
         }
+        if let Some((_, _, viz)) = &self.viz {
+            let _ = viz.set(v, time);
+        }
     }
     pub fn has_wave(&self) -> bool {
-        self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
+        self.viz.is_some() || self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
     }
 
     /// Send islands over the edge (`false`) or bring them back (`true`), in a wave that starts at
