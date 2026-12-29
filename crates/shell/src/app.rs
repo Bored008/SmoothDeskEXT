@@ -1058,8 +1058,18 @@ impl App {
                 }
             }
             Msg::Release(a) => self.answered(a),
+            Msg::FetchProgress(v, done, total) => {
+                if matches!(st.update, Stage::Fetching(..)) {
+                    st.update = Stage::Fetching(v, done, total);
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Msg::Fetched(done) => {
-                st.update = done.map_or_else(Stage::Failed, Stage::Ready);
+                match &done {
+                    Ok(v) => self.say("Update ready", &format!("SmoothDeskEXT {v} is ready — click Install now in About")),
+                    Err(e) => self.say("Update failed", e),
+                }
+                self.st.update = done.map_or_else(Stage::Failed, Stage::Ready);
                 self.dirty |= topic::VIEW;
                 self.after(Tick::Swap, 0);
             }
@@ -2250,7 +2260,8 @@ impl App {
         self.st.update = match a {
             Answer::Newest(r) if self.memory.wants(own, &r) || asked && r.version > own => {
                 crate::update::fetch(&self.link, r.clone());
-                Stage::Fetching(self.release.insert(r).version)
+                let size = r.size;
+                Stage::Fetching(self.release.insert(r).version, 0, size)
             }
             Answer::Newest(_) | Answer::Nothing => Stage::Newest,
             Answer::Silence => {
