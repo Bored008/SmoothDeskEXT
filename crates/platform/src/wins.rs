@@ -779,10 +779,10 @@ pub fn toss_next(hwnd: isize) {
         let cy = (r.top + r.bottom) / 2;
         let cur = mons.iter().position(|m| cx >= m.x && cx < m.x + m.w && cy >= m.y && cy < m.y + m.h).unwrap_or(0);
         let next = &mons[(cur + 1) % mons.len()];
-        let w = (r.right - r.left).min(next.work.w);
-        let ht = (r.bottom - r.top).min(next.work.h);
-        let x = next.work.x + (next.work.w - w) / 2;
-        let y = next.work.y + (next.work.h - ht) / 2;
+        let w = (r.right - r.left).min(next.w);
+        let ht = (r.bottom - r.top).min(next.h);
+        let x = next.x + (next.w - w) / 2;
+        let y = next.y + (next.h - ht) / 2;
         let _ = SetWindowPos(h, None, x, y, w, ht, SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }

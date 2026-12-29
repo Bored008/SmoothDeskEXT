@@ -260,7 +260,7 @@ pub fn ocr(p: &Pixels) -> Result<String> {
     use windows::Media::Ocr::OcrEngine;
     use windows::Security::Cryptography::CryptographicBuffer;
     let buf = CryptographicBuffer::CreateFromByteArray(&p.bgra)?;
-    let bmp = SoftwareBitmap::CreateCopyFromBufferWithAlpha(&buf, BitmapPixelFormat::Bgra8, p.w as i32, p.h as i32, BitmapAlphaMode::Premultiplied)?;
+    let bmp = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&buf, BitmapPixelFormat::Bgra8, p.w as i32, p.h as i32, BitmapAlphaMode::Premultiplied)?;
     let engine = OcrEngine::TryCreateFromUserProfileLanguages()?;
     let res = engine.RecognizeAsync(&bmp)?.join()?;
     Ok(res.Text()?.to_string_lossy())
