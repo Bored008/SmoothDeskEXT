@@ -24,6 +24,6 @@ pub mod tray_menu;
 pub use smooth_shapes::{color, geom, rect, Rect};
 
 /// The one place the product name lives.
-pub const APP: &str = "Smooth Desktop";
+pub const APP: &str = "SmoothDeskEXT";
 /// What it was called before.
-pub const WAS: &str = "Smooth";
+pub const WAS: &str = "Smooth Desktop";

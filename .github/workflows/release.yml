@@ -1,0 +1,41 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: rustup update stable --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p smooth-core -p smooth-motion -p smooth-shapes -p winrust-common
+      - run: cargo build --release --locked -p smooth-shell
+      - name: Verify version & checksum
+        shell: pwsh
+        run: |
+          $exe = "target\release\SmoothDeskEXT.exe"
+          $ver = (& $exe --version).Trim()
+          Write-Output "Built: $ver"
+          $expected = "SmoothDeskEXT $($env:TAG.TrimStart('v'))"
+          if ($ver -ne $expected) { throw "Version mismatch: got '$ver', expected '$expected'" }
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  SmoothDeskEXT.exe" | Set-Content -Encoding ascii SHA256SUMS.txt
+      - name: Publish versioned GitHub Release
+        shell: bash
+        run: |
+          gh release create "$TAG" target/release/SmoothDeskEXT.exe SHA256SUMS.txt \
+            --verify-tag \
+            --title "SmoothDeskEXT ${TAG#v}" \
+            --generate-notes
