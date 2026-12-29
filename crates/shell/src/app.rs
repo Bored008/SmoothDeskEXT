@@ -980,6 +980,9 @@ impl App {
             }
             Msg::Track(t) => {
                 self.heard.track = t;
+                if self.st.track.as_ref().is_some_and(|cur| cur.app == "SmoothMusic") {
+                    return;
+                }
                 self.tune();
                 if self.st.lyrics_on {
                     if let Some(tr) = &self.st.track {
@@ -989,6 +992,43 @@ impl App {
                             self.st.lyrics_key = key;
                             jobs::lyrics(&self.link, tr.title.clone(), tr.artist.clone());
                         }
+                    }
+                }
+            }
+            Msg::MusicTrack(t) => {
+                match t {
+                    Some(track) => {
+                        match track.cover.as_ref() {
+                            Some(p) => {
+                                let tint = smooth_core::color::accent(&p.rgba());
+                                st.cover = Some((p.clone(), Bitmap::new(p.w, p.h, p.bgra.clone()), tint));
+                            }
+                            None => st.cover = None,
+                        }
+                        if st.lyrics_on && !track.title.starts_with("Loading:") {
+                            let key = format!("{} - {}", track.title, track.artist);
+                            if st.lyrics_key != key {
+                                st.lyrics.clear();
+                                st.lyrics_key = key;
+                                jobs::lyrics(&self.link, track.title.clone(), track.artist.clone());
+                            }
+                        }
+                        st.track = Some(track);
+                        self.dirty |= topic::MEDIA;
+                    }
+                    None => {
+                        st.track = None;
+                        st.cover = None;
+                        self.tune();
+                        self.dirty |= topic::MEDIA;
+                    }
+                }
+            }
+            Msg::MusicPaused => {
+                if let Some(t) = &mut st.track {
+                    if t.app == "SmoothMusic" {
+                        (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);
+                        self.dirty |= topic::MEDIA;
                     }
                 }
             }
@@ -2423,6 +2463,7 @@ impl App {
     fn leave(&mut self) {
         self.screen_time();
         self.save();
+        jobs::music_stop_quiet();
         audio::stop_listening();
         keys::stop();
         tray::stop();
