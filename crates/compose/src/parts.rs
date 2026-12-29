@@ -195,6 +195,180 @@ impl Wave {
     }
 }
 
+/// GPU-composited audio visualizer drawn around the floating taskbar pills while music plays.
+/// Modes: 0 = Glow (soft breathing aura), 1 = Bars (top-edge equalizer), 2 = Wave (top-edge ribbon), 3 = Border (reactive pill rim).
+pub struct BarViz {
+    pub visual: ShapeVisual,
+    props: CompositionPropertySet,
+    shapes: Vec<CompositionSpriteShape>,
+    mode: u8,
+    told: Cell<[f32; 5]>,
+    col: Cell<Color>,
+}
+
+impl BarViz {
+    pub fn new(gfx: &Gfx, size: (f32, f32), mode: u8, pills: &[(Rect, f32)], col: Color, scale: f32, bottom: bool) -> Result<BarViz> {
+        let c = &gfx.compositor;
+        let visual = c.CreateShapeVisual()?;
+        visual.SetSize(v2(size.0, size.1))?;
+        visual.SetOffset(v3(0.0, 0.0))?;
+        let props = c.CreatePropertySet()?;
+        for n in BAR {
+            props.InsertScalar(n, 0.0)?;
+        }
+        let mut shapes = vec![];
+        let base_brush = c.CreateColorBrushWithColor(ui_color(col.alpha(if mode == 0 { 0.38 } else { 0.88 })))?;
+
+        match mode {
+            // 0 = Glow around every pill; 3 = Crisp reactive border around every pill.
+            0 | 3 => {
+                for (i, (r, rad)) in pills.iter().enumerate() {
+                    let n = BAR[i % BAR.len()];
+                    let pad = if mode == 0 { 3.0 * scale } else { 1.0 * scale };
+                    let geo = c.CreateRoundedRectangleGeometry()?;
+                    geo.SetCornerRadius(v2(*rad + pad, *rad + pad))?;
+                    geo.SetOffset(v2(r.x - pad, r.y - pad))?;
+                    geo.SetSize(v2(r.w + pad * 2.0, r.h + pad * 2.0))?;
+                    let s = c.CreateSpriteShapeWithGeometry(&geo)?;
+                    s.SetStrokeBrush(&base_brush)?;
+                    s.SetFillBrush(&c.CreateColorBrushWithColor(ui_color(Color::WHITE.alpha(0.0)))?)?;
+                    let base_w = if mode == 0 { 2.5 * scale } else { 1.4 * scale };
+                    let extra_w = if mode == 0 { 6.5 * scale } else { 2.2 * scale };
+                    let expr = format!("{base_w} + {extra_w} * p.{n}");
+                    let anim = c.CreateExpressionAnimationWithExpression(&HSTRING::from(expr))?;
+                    anim.SetReferenceParameter(h!("p"), &props)?;
+                    s.StartAnimation(h!("StrokeThickness"), &anim)?;
+                    visual.Shapes()?.Append(&s)?;
+                    shapes.push(s);
+                }
+            }
+            // 1 = Slim equalizer bars across the top (or bottom) edge of the entire taskbar group.
+            1 => {
+                if let (Some(left), Some(right)) = (
+                    pills.iter().map(|p| p.0.x).reduce(f32::min),
+                    pills.iter().map(|p| p.0.right()).reduce(f32::max),
+                ) {
+                    let edge_y = if bottom {
+                        pills.iter().map(|p| p.0.y).reduce(f32::min).unwrap_or(0.0) - 3.0 * scale
+                    } else {
+                        pills.iter().map(|p| p.0.bottom()).reduce(f32::max).unwrap_or(0.0) + 3.0 * scale
+                    };
+                    let span_w = (right - left).max(40.0);
+                    let count = ((span_w / (11.0 * scale)).round() as usize).clamp(10, 48);
+                    let step = span_w / count as f32;
+                    let bw = (step * 0.56).round().max(2.0 * scale);
+                    let max_h = 18.0 * scale;
+                    let min_h = 2.5 * scale;
+                    for i in 0..count {
+                        // Mirror bands symmetrically from center outward.
+                        let dist = ((i as f32 + 0.5) / count as f32 - 0.5).abs() * 2.0;
+                        let band = ((dist * 4.99) as usize).min(4);
+                        let n = BAR[band];
+                        let geo = c.CreateRoundedRectangleGeometry()?;
+                        geo.SetCornerRadius(v2(bw / 2.0, bw / 2.0))?;
+                        let x = (left + i as f32 * step + (step - bw) / 2.0).round();
+                        let h_expr = format!("{min_h} + ({max_h} - {min_h}) * p.{n}");
+                        let y_expr = if bottom {
+                            format!("{edge_y} - ({h_expr})")
+                        } else {
+                            format!("{edge_y}")
+                        };
+                        for (prop, expr) in [(h!("Size"), format!("Vector2({bw}, {h_expr})")), (h!("Offset"), format!("Vector2({x}, {y_expr})"))] {
+                            let anim = c.CreateExpressionAnimationWithExpression(&HSTRING::from(expr))?;
+                            anim.SetReferenceParameter(h!("p"), &props)?;
+                            geo.StartAnimation(prop, &anim)?;
+                        }
+                        let s = c.CreateSpriteShapeWithGeometry(&geo)?;
+                        s.SetFillBrush(&base_brush)?;
+                        visual.Shapes()?.Append(&s)?;
+                        shapes.push(s);
+                    }
+                }
+            }
+            // 2 = Smooth continuous mirrored wave ribbon along the top (or bottom) edge.
+            _ => {
+                if let (Some(left), Some(right)) = (
+                    pills.iter().map(|p| p.0.x).reduce(f32::min),
+                    pills.iter().map(|p| p.0.right()).reduce(f32::max),
+                ) {
+                    let edge_y = if bottom {
+                        pills.iter().map(|p| p.0.y).reduce(f32::min).unwrap_or(0.0) - 5.0 * scale
+                    } else {
+                        pills.iter().map(|p| p.0.bottom()).reduce(f32::max).unwrap_or(0.0) + 5.0 * scale
+                    };
+                    let segs = 10usize;
+                    let span_w = (right - left).max(40.0);
+                    let seg_w = span_w / segs as f32;
+                    for i in 0..segs {
+                        let dist = ((i as f32 + 0.5) / segs as f32 - 0.5).abs() * 2.0;
+                        let band = ((dist * 4.99) as usize).min(4);
+                        let n = BAR[band];
+                        let geo = c.CreateRoundedRectangleGeometry()?;
+                        let min_h = 2.0 * scale;
+                        let max_h = 9.0 * scale;
+                        geo.SetCornerRadius(v2(max_h / 2.0, max_h / 2.0))?;
+                        let x = left + i as f32 * seg_w + 1.5 * scale;
+                        let w = (seg_w - 3.0 * scale).max(6.0 * scale);
+                        let h_expr = format!("{min_h} + ({max_h} - {min_h}) * p.{n}");
+                        for (prop, expr) in [
+                            (h!("Size"), format!("Vector2({w}, {h_expr})")),
+                            (h!("Offset"), format!("Vector2({x}, {edge_y} - ({h_expr}) / 2)")),
+                        ] {
+                            let anim = c.CreateExpressionAnimationWithExpression(&HSTRING::from(expr))?;
+                            anim.SetReferenceParameter(h!("p"), &props)?;
+                            geo.StartAnimation(prop, &anim)?;
+                        }
+                        let s = c.CreateSpriteShapeWithGeometry(&geo)?;
+                        s.SetFillBrush(&base_brush)?;
+                        visual.Shapes()?.Append(&s)?;
+                        shapes.push(s);
+                    }
+                }
+            }
+        }
+
+        let viz = BarViz { visual, props, shapes, mode, told: Cell::new([0.0; 5]), col: Cell::new(col) };
+        Ok(viz)
+    }
+    pub fn color(&self, gfx: &Gfx, col: Color) -> Result<()> {
+        if self.col.get() == col {
+            return Ok(());
+        }
+        self.col.set(col);
+        let a = if self.mode == 0 { 0.38 } else { 0.88 };
+        let b = gfx.compositor.CreateColorBrushWithColor(ui_color(col.alpha(a)))?;
+        for s in &self.shapes {
+            if matches!(self.mode, 0 | 3) {
+                s.SetStrokeBrush(&b)?;
+            } else {
+                s.SetFillBrush(&b)?;
+            }
+        }
+        Ok(())
+    }
+    pub fn set(&self, levels: &[f32; 5], time: Duration) -> Result<()> {
+        let mut told = self.told.get();
+        let far = |was: f32, v: f32| (was - v).abs() > 0.02 || v == 0.0 && was != 0.0;
+        if !told.iter().zip(levels).any(|(w, v)| far(*w, *v)) {
+            return Ok(());
+        }
+        let c = self.props.Compositor()?;
+        let line = c.CreateLinearEasingFunction()?;
+        for ((n, v), was) in BAR.iter().zip(levels).zip(&mut told) {
+            if !far(*was, *v) {
+                continue;
+            }
+            *was = *v;
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            a.InsertKeyFrameWithEasingFunction(1.0, v.clamp(0.0, 1.0), &line)?;
+            a.SetDuration(span(time))?;
+            self.props.StartAnimation(n, &a)?;
+        }
+        self.told.set(told);
+        Ok(())
+    }
+}
+
 /// A line of text too long for its place, passing by with soft edges.
 pub struct Marquee {
     pub visual: SpriteVisual,
