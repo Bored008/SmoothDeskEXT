@@ -1510,13 +1510,18 @@ impl App {
         if !(on && g.find_key) {
             crate::win::hotkey_find(self.host, false);
         }
-        crate::win::hotkey_wall(self.host, on);
+        // Win+Shift+W: the native hotkey when free, the keyboard hook otherwise.
+        let native_wall = on && crate::win::hotkey_wall(self.host, true);
+        if !on {
+            crate::win::hotkey_wall(self.host, false);
+        }
         keys::FIND.store(on && g.find_key && !native_find, Relaxed);
+        keys::WALL.store(on && !native_wall, Relaxed);
         keys::DESK.store(on && g.own_desktop && !self.game, Relaxed);
         if on && g.own_desktop {
             crate::parts::desktop_soon();
         }
-        if win_only || alt_tab || on && (win || g.media_keys || clips || g.own_files || g.own_tasks || g.own_desktop || (g.find_key && !native_find)) {
+        if win_only || alt_tab || on && (win || g.media_keys || clips || g.own_files || g.own_tasks || g.own_desktop || (g.find_key && !native_find) || !native_wall) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();

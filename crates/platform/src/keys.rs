@@ -67,6 +67,8 @@ pub static NOTES: AtomicBool = AtomicBool::new(false);
 pub static FILES: AtomicBool = AtomicBool::new(false);
 pub static TASKS: AtomicBool = AtomicBool::new(false);
 pub static FIND: AtomicBool = AtomicBool::new(false);
+/// Win+Shift+W answers the keyboard hook when the native hotkey is taken.
+pub static WALL: AtomicBool = AtomicBool::new(false);
 /// Our menu on the desktop, and our copying.
 pub static DESK: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
@@ -146,6 +148,7 @@ struct On {
     files: bool,
     tasks: bool,
     find: bool,
+    wall: bool,
     switching: bool,
     /// Windows refuses the keys we would slip in. Some games see to that, even while they are minimised. Then the only
     /// way to keep its Start menu closed is not to tell it about Win at all.
@@ -311,6 +314,11 @@ impl Machine {
             self.alt_kept = true;
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::SwitchKey(vk)) };
         }
+        // Win+Shift+W for the wallpaper panel, when the native hotkey was not available.
+        if on.wall && self.win && self.shift && !self.alt && vk == 0x57 && !(self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) {
+            self.kept = true;
+            return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::Wall) };
+        }
         if self.win {
             let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
             if !self.alt && ctrl && !self.shift && vk == 0x56 && on.win {
@@ -406,6 +414,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     files: FILES.load(Relaxed),
                     tasks: TASKS.load(Relaxed),
                     find: FIND.load(Relaxed),
+                    wall: WALL.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     // Tried out before it matters: once Windows has seen Win it is too late.
                     deaf: down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key(),
@@ -459,7 +468,7 @@ fn window(h: isize) -> HWND {
 fn share(on: bool) {
     let h = HOST.load(Relaxed);
     if h != 0 {
-        let bits = if on { [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &TASKS].iter().enumerate().map(|(i, b)| (b.load(Relaxed) as usize) << i).sum() } else { 0usize };
+        let bits = if on { [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &WALL, &TASKS].iter().enumerate().map(|(i, b)| (b.load(Relaxed) as usize) << i).sum() } else { 0usize };
         unsafe {
             let _ = SetPropW(window(h), NOTE, Some(HANDLE(bits as _)));
         }
@@ -486,7 +495,7 @@ fn ours_to_answer() -> bool {
         }
         if high {
             let bits = GetPropW(window(host), NOTE).0 as usize;
-            for (i, b) in [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &TASKS].iter().enumerate() {
+            for (i, b) in [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &WALL, &TASKS].iter().enumerate() {
                 b.store(bits >> i & 1 != 0, Relaxed);
             }
         }
@@ -756,7 +765,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, files: false, tasks: false, find: false, switching: false, deaf: false };
+    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, files: false, tasks: false, find: false, wall: false, switching: false, deaf: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -779,7 +788,7 @@ mod tests {
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {
-        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, files: false, tasks: false, find: false, switching: false, deaf: false };
+        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, files: false, tasks: false, find: false, wall: false, switching: false, deaf: false };
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
@@ -828,7 +837,7 @@ mod tests {
     #[test]
     fn game_switcher_works_with_or_without_start() {
         for win_only in [false, true] {
-            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, files: false, tasks: false, find: false, switching: false, deaf: false };
+            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, files: false, tasks: false, find: false, wall: false, switching: false, deaf: false };
             let mut m = Machine::default();
             let start = run(&mut m, &on, &[(ALT, true), (TAB, true)]);
             assert_eq!(start[1], Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) });
@@ -1094,6 +1103,24 @@ mod tests {
         // Switched off, it stays with Windows.
         assert!(run(&mut Machine::default(), &ALL, &keys).iter().all(|v| *v == Verdict::default()));
         assert_eq!(Key::unpack(Key::Find.pack().0, 0), Some(Key::Find));
+    }
+
+    #[test]
+    fn win_shift_w_opens_the_wallpaper_panel() {
+        const W: u16 = 0x57;
+        let on = On { wall: true, ..ALL };
+        let keys = [(LWIN, true), (VK_LSHIFT.0, true), (W, true), (W, true), (W, false), (VK_LSHIFT.0, false), (LWIN, false)];
+        let v = run(&mut Machine::default(), &on, &keys);
+        assert_eq!(v[2], Verdict { swallow: true, mask: true, key: Some(Key::Wall) });
+        assert_eq!((v[3].key, v[3].swallow, v[4].swallow), (None, true, true), "held down it opens once");
+        assert_eq!(v[6].key, None, "letting go of Win does not open Start");
+        // Shift is required, and Ctrl or Alt would make it another shortcut.
+        assert!(run(&mut Machine::default(), &on, &[(LWIN, true), (W, true)]).iter().all(|v| v.key != Some(Key::Wall)));
+        assert!(run(&mut Machine::default(), &on, &[(LWIN, true), (VK_LCONTROL.0, true), (VK_LSHIFT.0, true), (W, true)]).iter().all(|v| v.key != Some(Key::Wall)));
+        assert!(run(&mut Machine::default(), &on, &[(LWIN, true), (ALT, true), (VK_LSHIFT.0, true), (W, true)]).iter().all(|v| v.key != Some(Key::Wall)));
+        // Switched off, it stays with Windows.
+        assert!(run(&mut Machine::default(), &ALL, &keys).iter().all(|v| *v == Verdict::default()));
+        assert_eq!(Key::unpack(Key::Wall.pack().0, 0), Some(Key::Wall));
     }
 
     #[test]
