@@ -6,7 +6,7 @@
 - **Privacy & Security (Strict):** NEVER commit personal usernames, real PC paths (`C:\Users\<name>\...`), local SSIDs, tokens, or secrets into the repo or `AGENTS.md` / `README.md`. Always use `%LOCALAPPDATA%`, `%APPDATA%`, `%USERPROFILE%`.
 - **Single-Build Release Rule:**
   - `.github/workflows/ci.yml` only triggers on `pull_request` / `workflow_dispatch` (NOT on `main` push). After pushing to `main`, trigger it manually (`gh workflow run ci.yml --ref main`) or open a PR and wait for green before tagging.
-  - `.github/workflows/release.yml` triggers ONLY on `v*` tag pushes and runs `cargo test -p smooth-core -p smooth-motion -p smooth-shapes -p winrust-common -p smooth-shell`, `cargo build --release -p smooth-shell`, `--version` + SHA256 verification, and publishes the GitHub Release.
+  - `.github/workflows/release.yml` triggers ONLY on `v*` tag pushes and runs `cargo test -p smooth-core -p smooth-motion -p smooth-shapes -p smooth-platform -p winrust-common -p smooth-shell`, `cargo build --release -p smooth-shell`, `--version` + SHA256 verification, and publishes the GitHub Release.
   - NEVER push a `v*` tag or auto-install onto the user's PC without explicit confirmation.
   - **Release Checklist (before a `v*` tag):** 1) bump `[workspace.package] version` in `Cargo.toml`; 2) keep `Cargo.lock` in sync with the workspace version (run `cargo build` or update the six `smooth-*` `version` entries); 3) update `CHANGELOG.md`; 4) run the build workflow (`workflow_dispatch` or PR) and confirm green; 5) push the tag only after explicit user confirmation.
 - **Translation Integrity Test:** `everything_has_a_translation` in `crates/shell/src/search.rs` scans every `tr("...")` literal in `crates/shell/src/` and fails if missing from `crates/core/src/i18n.rs`. Either register new strings in `crates/core/src/i18n.rs` or pass plain `&str` literals when not using `tr("...")`.
@@ -135,4 +135,4 @@ crates/
   - `0aa64ee3` + `c630132c`: `Alt+Space` → `wp` / `>wp` centered Wallpaper panel shortcut
   - `0da971b1` + `f6ad03c1` + `c9a80915` + `6616c128`: `Win + Shift + W` global Wallpaper hotkey
   - `631be459`: `ShowDesktop` inline placement (`layout.rs`)
-  - Post-1.0.8 fixes: CI also runs `-p smooth-shell` tests, `Cargo.lock` synced to workspace version, `Win+Shift+W` hook fallback (`keys::WALL` + `app.rs`), translated `wp` row title, `CHANGELOG.md` 1.0.1–1.0.8 entries + this release checklist.
+  - Post-1.0.8 fixes: CI/release also run `-p smooth-shell` and `-p smooth-platform` tests, `Cargo.lock` synced to workspace version, `Win+Shift+W` hook fallback (`keys::WALL` + `app.rs`), translated `wp` row title, `everything_has_a_translation` no longer mistakes `push_str("&q=")` for a translation call, Home media hover glow kept 4 px clear of the player button, `CHANGELOG.md` 1.0.1-1.0.8 entries + this release checklist.
