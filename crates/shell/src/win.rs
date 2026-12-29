@@ -302,6 +302,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     push(Ev::Above(k));
                 }
             }
+            WM_HOTKEY if w.0 == HOTKEY_FIND as usize => push(Ev::Above(smooth_platform::keys::Key::Find)),
             _ => return DefWindowProcW(h, m, w, l),
         }
         LRESULT(0)
@@ -330,6 +331,21 @@ fn home() -> HSTRING {
     smooth_platform::util::data_dir().as_os_str().into()
 }
 /// The window that hears about the system. Never shown.
+pub const HOTKEY_FIND: i32 = 1;
+
+/// Register or unregister the native `Alt+Space` hotkey on the host window.
+pub fn hotkey_find(host: isize, on: bool) -> bool {
+    unsafe {
+        let hwnd = HWND(host as _);
+        if on {
+            RegisterHotKey(Some(hwnd), HOTKEY_FIND, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32).is_ok()
+        } else {
+            let _ = UnregisterHotKey(Some(hwnd), HOTKEY_FIND);
+            false
+        }
+    }
+}
+
 pub fn host() -> Result<isize> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
