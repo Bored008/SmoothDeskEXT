@@ -441,9 +441,18 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::About => {
             l.section(smooth_core::APP);
-            let ready = matches!(st.update, crate::update::Stage::Ready(_));
+            let btn = match &st.update {
+                crate::update::Stage::Looking => "Checking…".to_string(),
+                crate::update::Stage::Fetching(_, done, total) if *done > 0 && *total > 0 => {
+                    format!("Downloading {}%", ((*done * 100) / *total).min(100))
+                }
+                crate::update::Stage::Fetching(..) => "Downloading…".to_string(),
+                crate::update::Stage::Swapping => "Installing…".to_string(),
+                crate::update::Stage::Ready(_) => tr("Install now").to_string(),
+                _ => tr("Check now").to_string(),
+            };
             let version = format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION"));
-            l.button(&version, &st.update.text(cfg.general.updates), if ready { tr("Install now") } else { tr("Check now") }, Act::Update);
+            l.button(&version, &st.update.text(cfg.general.updates), &btn, Act::Update);
             l.toggle(tr("Auto-update"), tr("New versions install themselves while you are away"), cfg.general.updates, |c| c.general.updates ^= true);
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
