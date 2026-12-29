@@ -1219,6 +1219,14 @@ impl App {
                 self.dirty |= topic::WALL;
             }
             Msg::Say(title, body) => self.say(&title, &body),
+            Msg::MusicDeps(yt, mpv) => {
+                st.music_deps = Some((yt, mpv));
+                self.dirty |= topic::ALL;
+            }
+            Msg::MusicInstalling(on) => {
+                st.music_installing = on;
+                self.dirty |= topic::ALL;
+            }
             Msg::Lyrics(key, lines) => {
                 st.lyrics_key = key;
                 st.lyrics = lines;
@@ -2303,7 +2311,7 @@ impl App {
                 self.gfx.shared.set_family(&now.look.font);
             }
             // The windows of the parts read the settings themselves, so these have to be written first.
-            if was.look.theme != now.look.theme || was.general.language != now.general.language {
+            if was.look.theme != now.look.theme || was.look.glass != now.look.glass || was.look.tint != now.look.tint || was.look.accent != now.look.accent || was.look.parts != now.look.parts || was.general.language != now.general.language {
                 self.save();
                 crate::parts::restyle();
             }
