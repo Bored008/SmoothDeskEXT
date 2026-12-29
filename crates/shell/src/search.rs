@@ -122,7 +122,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     }
     // Quick wallpaper panel shortcut (`wp` / `>wp` -> Local + Wallhaven panel, even without bar island).
     if q.eq_ignore_ascii_case("wp") || q.eq_ignore_ascii_case(">wp") {
-        return vec![hit("Wallpapers", "Local & Wallhaven", IconRef::Glyph(g::PICTURE), tr("Command"), Act::Open(What::Widget(smooth_core::config::Island::Wallpaper)), 995)];
+        return vec![hit(&tr("Wallpaper"), "Local & Wallhaven", IconRef::Glyph(g::PICTURE), tr("Command"), Act::Open(What::Widget(smooth_core::config::Island::Wallpaper)), 995)];
     }
     // Music stream bridge (`m <song>` via yt-dlp + mpv).
     if let Some(song) = q.strip_prefix("m ").map(str::trim).filter(|s| !s.is_empty()) {
