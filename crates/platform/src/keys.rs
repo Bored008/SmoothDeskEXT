@@ -23,6 +23,8 @@ pub enum Key {
     Search,
     /// Alt+Space: the quick search.
     Find,
+    /// Win+Shift+W: the wallpaper panel.
+    Wall,
     /// Win+V: what was copied.
     Clips,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
@@ -536,6 +538,7 @@ impl Key {
             Key::Files => (16, 0),
             Key::Tasks => (17, 0),
             Key::Find => (18, 0),
+            Key::Wall => (19, 0),
             Key::Native(k, shift) => (15, (k as isize) << 1 | shift as isize),
         }
     }
@@ -559,6 +562,7 @@ impl Key {
             16 => Key::Files,
             17 => Key::Tasks,
             18 => Key::Find,
+            19 => Key::Wall,
             _ => return None,
         })
     }
