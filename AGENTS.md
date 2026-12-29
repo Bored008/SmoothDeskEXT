@@ -5,9 +5,10 @@
 - **No Local Clone:** Edit files via GitHub API (`gh api`) or temporary scratch directory; keep the working directory clean of clones/binaries/secrets.
 - **Privacy & Security (Strict):** NEVER commit personal usernames, real PC paths (`C:\Users\<name>\...`), local SSIDs, tokens, or secrets into the repo or `AGENTS.md` / `README.md`. Always use `%LOCALAPPDATA%`, `%APPDATA%`, `%USERPROFILE%`.
 - **Single-Build Release Rule:**
-  - `.github/workflows/ci.yml` only triggers on `pull_request` / `workflow_dispatch` (NOT on `main` push).
-  - `.github/workflows/release.yml` triggers ONLY on `v*` tag pushes and runs `cargo test -p smooth-core -p smooth-motion -p smooth-shapes -p winrust-common`, `cargo build --release -p smooth-shell`, `--version` + SHA256 verification, and publishes the GitHub Release.
+  - `.github/workflows/ci.yml` only triggers on `pull_request` / `workflow_dispatch` (NOT on `main` push). After pushing to `main`, trigger it manually (`gh workflow run ci.yml --ref main`) or open a PR and wait for green before tagging.
+  - `.github/workflows/release.yml` triggers ONLY on `v*` tag pushes and runs `cargo test -p smooth-core -p smooth-motion -p smooth-shapes -p winrust-common -p smooth-shell`, `cargo build --release -p smooth-shell`, `--version` + SHA256 verification, and publishes the GitHub Release.
   - NEVER push a `v*` tag or auto-install onto the user's PC without explicit confirmation.
+  - **Release Checklist (before a `v*` tag):** 1) bump `[workspace.package] version` in `Cargo.toml`; 2) keep `Cargo.lock` in sync with the workspace version (run `cargo build` or update the six `smooth-*` `version` entries); 3) update `CHANGELOG.md`; 4) run the build workflow (`workflow_dispatch` or PR) and confirm green; 5) push the tag only after explicit user confirmation.
 - **Translation Integrity Test:** `everything_has_a_translation` in `crates/shell/src/search.rs` scans every `tr("...")` literal in `crates/shell/src/` and fails if missing from `crates/core/src/i18n.rs`. Either register new strings in `crates/core/src/i18n.rs` or pass plain `&str` literals when not using `tr("...")`.
 - **Install Paths (Windows):**
   - Binary (single folder only): `%LOCALAPPDATA%\Programs\SmoothDeskEXT\SmoothDeskEXT.exe`
@@ -96,12 +97,12 @@ crates/
 
 ### Search, Hotkeys & Switcher
 - **Ad-Free Launcher + `>` Commands + Shortcuts:** `crates/shell/src/search.rs` & `crates/platform/src/files.rs`:
-  - `wp` / `>wp` → opens Local/Wallhaven panel centered via `overlay.rs` (`rect_of`).
+  - `wp` / `>wp` → opens the Local/Wallhaven panel (`overlay.rs` centers it only when the `Wallpaper` island is absent from the bar, `p.from.w <= 1.0`; otherwise it grows from the island). Title uses `tr("Wallpaper")` + `tr("Command")`; subtitle `Local & Wallhaven` matches the plain tab labels in `widgets.rs`.
   - `d:`, `e:`, `downloads`, `desktop`, `documents`, `pictures`, `videos`, `music` → `drive_or_folder()`.
   - `>` commands (`>lock`, `>sleep`, `>clean`, `>ocr`, `>pause`, `>stop`, etc.) + Windows Settings capped to 3.
   - Web fallback `"Search with <engine>"` shown only when local results are empty or via `? <query>`.
 - **voidtools Everything IPC:** `crates/platform/src/files.rs` (`everything()`, pure Win32 `WM_COPYDATA` to `EVERYTHING_TASKBAR_NOTIFICATION`), called first in `crates/shell/src/jobs.rs` (`files()`) with seamless fallback to `quick()` / `search()` / `elsewhere()`.
-- **Native Hotkeys:** `crates/shell/src/win.rs` & `app.rs` (`take_keys()`): `RegisterHotKey` for `Alt+Space` (`HOTKEY_FIND`, falls back to `WH_KEYBOARD_LL` if taken) and `Win+Shift+W` (`HOTKEY_WALL` → `Key::Wall` in `keys.rs` & `input.rs`).
+- **Native Hotkeys:** `crates/shell/src/win.rs` & `app.rs` (`take_keys()`): `RegisterHotKey` for `Alt+Space` (`HOTKEY_FIND`, falls back to `WH_KEYBOARD_LL` if taken) and `Win+Shift+W` (`HOTKEY_WALL` → `Key::Wall` in `keys.rs` & `input.rs`, also falls back to the `WH_KEYBOARD_LL` hook via `keys::WALL` when `RegisterHotKey` fails).
 - **`Alt+Tab` Search:** `crates/shell/src/views/switcher.rs` keeps compact search bar visible on 2+ windows; `crates/shell/src/input.rs` (`filter_switcher()`) matches multi-word tokens across app name + title.
 
 ### Media, Visualizer, Lyrics & Companion Apps
@@ -134,3 +135,4 @@ crates/
   - `0aa64ee3` + `c630132c`: `Alt+Space` → `wp` / `>wp` centered Wallpaper panel shortcut
   - `0da971b1` + `f6ad03c1` + `c9a80915` + `6616c128`: `Win + Shift + W` global Wallpaper hotkey
   - `631be459`: `ShowDesktop` inline placement (`layout.rs`)
+  - Post-1.0.8 fixes: CI also runs `-p smooth-shell` tests, `Cargo.lock` synced to workspace version, `Win+Shift+W` hook fallback (`keys::WALL` + `app.rs`), translated `wp` row title, `CHANGELOG.md` 1.0.1–1.0.8 entries + this release checklist.

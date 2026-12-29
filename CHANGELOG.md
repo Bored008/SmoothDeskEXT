@@ -1,5 +1,72 @@
 # Changes
 
+## 1.0.8
+
+### New
+
+- Music Bridge: stream audio with `yt-dlp` + `mpv` from the launcher (`m <song>`), with one-click dependency setup in Settings.
+- Live cover art, metadata and synced lyrics (`lrclib.net`, then `clashgram.org`) in the Home media card, with a Stop button and playback/seek routed to `mpv`.
+
+### Better
+
+- The build workflow no longer runs on `main` pushes; releases build only from `v*` tags.
+
+## 1.0.7
+
+### New
+
+- Over-the-air updates show live progress (`%`, `MB`) in Settings, a ready toast, and a failure alert.
+
+### Better
+
+- OTA downloads stream progress, retry when antivirus locks the new exe (4 attempts), and clean stray exe files from the data folder.
+
+## 1.0.6
+
+### New
+
+- Music Bridge: `m <song>` stream search, `>pause` / `>stop` commands, dependency check and 1-click `winget` setup.
+- Companion style picker (`Auto` / `Glass` / `Sakura` / `Lagoon` / `Ruby`) for the built-in File Explorer and Task Manager, synced with the shell look (glass, tint, accent).
+
+## 1.0.5
+
+### Better
+
+- `Bars` visualizer style is now crisp equalizer bars instead of dots.
+- Home panel header clock/gear, `Lyrics` button, media spacing and bottom padding are aligned.
+
+## 1.0.4
+
+### Better
+
+- Start and other Pill-owned panels stay visible with `Hide pill when idle` while a panel is open, and float when `Pill` is removed from the bar order.
+
+## 1.0.3
+
+### New
+
+- Taskbar music visualizer with 4 GPU-composited styles (`Glow`, `Bars`, `Wave`, `Border`), active only while music plays; toggle and style picker in Settings → Bar.
+
+## 1.0.2
+
+### New
+
+- `Alt+Space` uses the native `RegisterHotKey` with keyboard-hook fallback.
+- `Alt+Tab` switcher keeps a compact search bar for 2+ windows and matches multi-word tokens across app name and title.
+- Search prefers voidtools `Everything` IPC, adds drive/folder shortcuts (`d:`, `downloads`, …) and `>` commands.
+- Wi-Fi shows saved profiles when Windows Location permission blocks live scans.
+
+### Better
+
+- Installer uses SmoothDeskEXT paths, exe name and uninstall key.
+
+## 1.0.1
+
+### New
+
+- Rebranded to SmoothDeskEXT with its own exe, installer and GitHub Releases-based OTA updates.
+- Screen OCR, Disk Temp Clean, Window Toss, on-demand synced lyrics, Pill hide option, 2-tab Wallhaven catalogue filtered to landscape ratios, and lighter RAM/thread defaults.
+
 ## 1.0.0
 
 The first version of Smooth Desktop. It starts from Smooth 0.6.0 and the explorer and task manager of WinRust, and makes one program of them.
