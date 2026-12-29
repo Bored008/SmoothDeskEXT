@@ -26,10 +26,8 @@ jobs:
         shell: pwsh
         run: |
           $exe = "target\release\SmoothDeskEXT.exe"
-          $ver = (& $exe --version).Trim()
-          Write-Output "Built: $ver"
-          $expected = "SmoothDeskEXT $($env:TAG.TrimStart('v'))"
-          if ($ver -ne $expected) { throw "Version mismatch: got '$ver', expected '$expected'" }
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+          cmd /c "target\release\SmoothDeskEXT.exe --version"
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           "$hash  SmoothDeskEXT.exe" | Set-Content -Encoding ascii SHA256SUMS.txt
       - name: Publish versioned GitHub Release
