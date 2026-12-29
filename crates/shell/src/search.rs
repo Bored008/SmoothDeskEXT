@@ -120,7 +120,11 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         let e = st.cfg.search.engine;
         return vec![hit(web_q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(web_q)), 1000)];
     }
-    let commands: [(&'static str, char, Act); 15] = [
+    // Music stream bridge (`m <song>` via yt-dlp + mpv).
+    if let Some(song) = q.strip_prefix("m ").map(str::trim).filter(|s| !s.is_empty()) {
+        return vec![hit(&format!("Play: {song}"), "yt-dlp + mpv audio stream", IconRef::Glyph(g::SPEAKER), tr("Command"), Act::MusicPlay(song.to_string()), 995)];
+    }
+    let commands: [(&'static str, char, Act); 17] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -132,6 +136,8 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
         ("OCR (Copy text)", g::PICTURE, Act::Ocr),
         ("Clean temp files", g::DELETE, Act::CleanTemp),
+        ("Pause music", g::SPEAKER, Act::MusicCmd("pause")),
+        ("Stop music", g::SPEAKER, Act::MusicCmd("stop")),
         ("Wallpaper", g::PICTURE, Act::Url("ms-settings:personalization-background".into())),
         ("Clipboard", g::STASH, Act::Open(What::Clips)),
         ("Colour picker", g::PICKER, Act::ColorPicker),
