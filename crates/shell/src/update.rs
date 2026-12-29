@@ -30,7 +30,7 @@ pub enum Stage {
     Looking,
     Newest,
     Silence,
-    Fetching(Version),
+    Fetching(Version, u64, u64),
     /// It lies next to the program, checked and tried.
     Ready(Version),
     /// The files change places right now.
@@ -39,15 +39,25 @@ pub enum Stage {
 }
 impl Stage {
     pub fn busy(&self) -> bool {
-        matches!(self, Stage::Looking | Stage::Fetching(_) | Stage::Swapping)
+        matches!(self, Stage::Looking | Stage::Fetching(..) | Stage::Swapping)
     }
     pub fn text(&self, auto: bool) -> String {
         match self {
-            Stage::Idle | Stage::Swapping => String::new(),
+            Stage::Idle => String::new(),
+            Stage::Swapping => "Installing update and restarting…".into(),
             Stage::Looking => tr("Looking for a new version").into(),
             Stage::Newest => tr("This is the newest version").into(),
             Stage::Silence => tr("GitHub does not answer").into(),
-            Stage::Fetching(v) => tr("Version {} is on its way").replace("{}", &v.to_string()),
+            Stage::Fetching(v, done, total) => {
+                if *done > 0 && *total > 0 {
+                    let pct = ((*done * 100) / *total).min(100);
+                    let mb_done = *done as f64 / (1024.0 * 1024.0);
+                    let mb_tot = *total as f64 / (1024.0 * 1024.0);
+                    format!("Downloading {v} — {pct}% ({mb_done:.1} / {mb_tot:.1} MB)")
+                } else {
+                    tr("Version {} is on its way").replace("{}", &v.to_string())
+                }
+            }
             Stage::Ready(v) if auto => tr("Version {} takes over once you are away").replace("{}", &v.to_string()),
             Stage::Ready(v) => tr("Version {} is ready").replace("{}", &v.to_string()),
             Stage::Failed(e) => e.clone(),
@@ -88,6 +98,11 @@ pub fn clean(all: bool) {
     for f in aside(&exe).chain([old(&exe)]).chain(all.then(|| new(&exe))) {
         let _ = std::fs::remove_file(f);
     }
+    // Remove stray copies from data dir when running from Programs\SmoothDeskEXT.
+    let data = smooth_platform::util::data_dir();
+    if exe.parent() != Some(data.as_path()) {
+        let _ = std::fs::remove_file(data.join("SmoothDeskEXT.exe"));
+    }
 }
 
 pub fn look(link: &Link) {
@@ -104,15 +119,24 @@ pub fn look(link: &Link) {
 /// Fetch it, check it and try it. Nothing is replaced yet.
 pub fn fetch(link: &Link, r: Release) {
     let link = link.clone();
-    thread("update", move || link.send(Msg::Fetched(put(&exe(), &r).map(|()| r.version))));
+    thread("update", move || link.send(Msg::Fetched(put(Some(&link), &exe(), &r).map(|()| r.version))));
 }
-fn put(exe: &Path, r: &Release) -> Result<(), String> {
+fn put(link: Option<&Link>, exe: &Path, r: &Release) -> Result<(), String> {
     let new = new(exe);
     // It may lie there since the last run.
     if std::fs::read(&new).is_ok_and(|b| right(&b, r)) {
         return Ok(());
     }
-    let b = web::fetch(&r.url, LARGEST as usize, |_| {}).map_err(|e| e.message())?;
+    let mut last_at = Instant::now();
+    let b = web::fetch(&r.url, LARGEST as usize, |so_far| {
+        if let Some(l) = link {
+            if last_at.elapsed() >= Duration::from_millis(200) || so_far as u64 >= r.size {
+                last_at = Instant::now();
+                l.send(Msg::FetchProgress(r.version, so_far as u64, r.size));
+            }
+        }
+    })
+    .map_err(|e| e.message())?;
     if !right(&b, r) {
         return Err(tr("What arrived is not what was published").into());
     }
@@ -131,7 +155,19 @@ fn place(exe: &Path, bytes: &[u8], r: &Release) -> Result<(), String> {
     };
     // A folder that belongs to administrators, for example.
     write().map_err(|e| format!("{} {e}", tr("Smooth Desktop cannot change its own file:")))?;
-    if says(&new).as_deref() != Some(&format!("{} {}", smooth_core::APP, r.version)) {
+    let want = format!("{} {}", smooth_core::APP, r.version);
+    // Brief retry in case Windows Defender holds `.new.exe` right after download.
+    let mut ok = false;
+    for attempt in 0..4 {
+        if says(&new).as_deref() == Some(want.as_str()) {
+            ok = true;
+            break;
+        }
+        if attempt < 3 {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+    if !ok {
         let _ = std::fs::remove_file(&new);
         return Err(tr("The new version does not start on this computer").into());
     }
