@@ -291,7 +291,18 @@ mod tests {
                     walk(&f.path(), out);
                 } else if f.path().extension().is_some_and(|e| e == "rs") {
                     let s = std::fs::read_to_string(f.path()).unwrap();
-                    out.extend(s.split("tr(\"").skip(1).filter_map(|t| Some(t[..t.find("\")")?].to_string())));
+                    // Only whole translation calls count: `push_str("&q=")` also ends in the call prefix.
+                    let mut rest = s.as_str();
+                    while let Some(at) = rest.find("tr(\"") {
+                        let whole = !rest[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_');
+                        let after = &rest[at + 4..];
+                        if whole {
+                            if let Some(end) = after.find("\")") {
+                                out.push(after[..end].to_string());
+                            }
+                        }
+                        rest = after;
+                    }
                 }
             }
         }
