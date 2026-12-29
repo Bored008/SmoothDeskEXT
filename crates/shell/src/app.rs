@@ -1510,6 +1510,7 @@ impl App {
         if !(on && g.find_key) {
             crate::win::hotkey_find(self.host, false);
         }
+        crate::win::hotkey_wall(self.host, on);
         keys::FIND.store(on && g.find_key && !native_find, Relaxed);
         keys::DESK.store(on && g.own_desktop && !self.game, Relaxed);
         if on && g.own_desktop {
