@@ -398,6 +398,9 @@ impl App {
                     self.dirty |= topic::WALL;
                 }
             }
+            Act::Ocr => crate::jobs::ocr_clipboard(&self.link),
+            Act::CleanTemp => crate::jobs::clean_temp(&self.link),
+            Act::TossWindow(h) => smooth_platform::wins::toss_next(h),
             Act::ToggleLyrics => {
                 self.st.lyrics_on ^= true;
                 if self.st.lyrics_on {

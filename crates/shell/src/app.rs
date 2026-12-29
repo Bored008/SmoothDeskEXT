@@ -1218,6 +1218,7 @@ impl App {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
             }
+            Msg::Say(title, body) => self.say(&title, &body),
             Msg::Lyrics(key, lines) => {
                 st.lyrics_key = key;
                 st.lyrics = lines;

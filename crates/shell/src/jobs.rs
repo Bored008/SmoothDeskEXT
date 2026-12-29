@@ -68,6 +68,7 @@ pub enum Msg {
     Wallpapers(Vec<String>),
     Wallhaven(Vec<WallItem>, bool, bool),
     Lyrics(String, Vec<LyricLine>),
+    Say(String, String),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
@@ -422,6 +423,64 @@ pub fn lyrics(link: &Link, title: String, artist: String) {
         if LYRICS.load(SeqCst) == turn {
             link.send(Msg::Lyrics(key, lines));
         }
+    });
+}
+
+pub fn ocr_clipboard(link: &Link) {
+    let link = link.clone();
+    thread("ocr", move || {
+        let px = match os::clipboard::read(0) {
+            Some(os::clipboard::Clip::Image(p)) => Some(p),
+            Some(os::clipboard::Clip::Png(b)) => os::image::decode(&b, 0).ok(),
+            _ => None,
+        };
+        let Some(p) = px else {
+            link.send(Msg::Say("Screen OCR".into(), "Take a screenshot first (Win+Shift+S)".into()));
+            return;
+        };
+        match os::image::ocr(&p) {
+            Ok(text) if !text.trim().is_empty() => {
+                let len = text.trim().chars().count();
+                os::clipboard::write(link.host, &os::clipboard::Clip::Text(text));
+                link.send(Msg::Say("Screen OCR".into(), format!("Copied {len} characters to clipboard")));
+            }
+            _ => link.send(Msg::Say("Screen OCR".into(), "No text found in image".into())),
+        }
+    });
+}
+
+fn sweep_dir(dir: &std::path::Path) -> u64 {
+    let mut freed = 0u64;
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            freed += sweep_dir(&p);
+            let _ = std::fs::remove_dir(&p);
+        } else if let Ok(m) = e.metadata() {
+            let sz = m.len();
+            if std::fs::remove_file(&p).is_ok() {
+                freed += sz;
+            }
+        }
+    }
+    freed
+}
+
+pub fn clean_temp(link: &Link) {
+    let link = link.clone();
+    thread("clean-temp", move || {
+        let mut dirs = vec![std::env::temp_dir()];
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let p = std::path::PathBuf::from(local).join("Temp");
+            if !dirs.contains(&p) {
+                dirs.push(p);
+            }
+        }
+        let freed: u64 = dirs.iter().map(|d| sweep_dir(d)).sum();
+        let mb = freed as f64 / (1024.0 * 1024.0);
+        let msg = if mb >= 0.1 { format!("Freed {mb:.1} MB from Temp folders") } else { "Temp folders are already clean".into() };
+        link.send(Msg::Say("Disk Clean".into(), msg));
     });
 }
 

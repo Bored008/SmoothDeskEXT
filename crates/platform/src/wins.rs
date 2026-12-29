@@ -762,3 +762,27 @@ mod tests {
         assert!(!is_shell_overlay("GLFW30", r"C:\Program Files\Java\bin\javaw.exe"));
     }
 }
+
+/// Move a window to the next monitor's work area, preserving relative position and size.
+pub fn toss_next(hwnd: isize) {
+    let mons = crate::util::monitors();
+    if mons.len() < 2 {
+        return;
+    }
+    unsafe {
+        let h = HWND(hwnd as _);
+        let mut r = RECT::default();
+        if GetWindowRect(h, &mut r).is_err() {
+            return;
+        }
+        let cx = (r.left + r.right) / 2;
+        let cy = (r.top + r.bottom) / 2;
+        let cur = mons.iter().position(|m| cx >= m.x && cx < m.x + m.w && cy >= m.y && cy < m.y + m.h).unwrap_or(0);
+        let next = &mons[(cur + 1) % mons.len()];
+        let w = (r.right - r.left).min(next.work.w);
+        let ht = (r.bottom - r.top).min(next.work.h);
+        let x = next.work.x + (next.work.w - w) / 2;
+        let y = next.work.y + (next.work.h - ht) / 2;
+        let _ = SetWindowPos(h, None, x, y, w, ht, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}

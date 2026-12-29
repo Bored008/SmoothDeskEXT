@@ -135,7 +135,9 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 ui.spot(r, &name, 16.0, Act::Url(format!("{}:\\", d.letter)));
             }
             a.cut_top(6.0);
-            ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
+            let cols = a.cut_top(34.0).columns(2, 8.0);
+            ui.button(cols[0], None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
+            ui.button(cols[1], None, "Clean Temp", Kind::Normal, Act::CleanTemp);
         }
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
@@ -404,7 +406,9 @@ fn app_windows(ui: &mut Ui, id: &str) {
         if on {
             ui.p.fill(r, 15.0, c.accent.alpha(0.18));
         }
-        ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
+        let spot = ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd));
+        spot.role = Role::Radio(on);
+        spot.alt = Act::TossWindow(w.hwnd);
         preview(ui, w, r, true, player);
     }
 }

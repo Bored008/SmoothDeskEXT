@@ -244,6 +244,9 @@ pub enum Act {
     WallSort(WallSort),
     WallMore,
     ToggleLyrics,
+    Ocr,
+    CleanTemp,
+    TossWindow(isize),
     ScreenDay(i64),
     Url(String),
     /// A line as for the Run window, and whether as administrator.
