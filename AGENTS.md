@@ -129,8 +129,13 @@ crates/
 ---
 
 ## 6. Release Status
-- **Latest Live Build:** `v1.0.9` (`https://github.com/Not-RK/SmoothDeskEXT/releases/tag/v1.0.9`) — published, non-draft/non-prerelease, OTA-ready (`SmoothDeskEXT.exe` + `SHA256SUMS.txt`, asset `digest: sha256:166b66b8bf7768cd94b6ce436659c30c8bce0d485e1d93e214164c914111baa3`).
-- **Included in `v1.0.9` (tag `v1.0.9` at `71a3fbc`; release run `52537879233` green):**
+- **Latest Live Build:** `v1.0.10` (`https://github.com/Not-RK/SmoothDeskEXT/releases/tag/v1.0.10`) - published, non-draft/non-prerelease, OTA-ready (`SmoothDeskEXT.exe` 11,508,224 bytes + `SHA256SUMS.txt`, asset `digest: sha256:cfc0e2195bb93291acf700542214edf4c7c3e8b9b8357c15311e1950184be566`).
+- **Included in `v1.0.10` (tag `v1.0.10` at `a8eac89`; release run `52544057032` green, CI run `52543267691` green):**
+  - `97fe6cf`: Settings sheet is movable by dragging its top edge (clamped on screen, 1:1 follow while dragging, kept across page switches).
+  - `4a7aeea`: `Show desktop` merged into the right end of the Status pill as a Windows 11 style thin divider + narrow strip (hover highlight, tooltip, click shows desktop; toggle under Settings → Bar → Islands).
+  - `a8eac89`: version bump to `1.0.10` + `CHANGELOG.md` entries.
+  - OTA: `v1.0.10` verified against live `/releases/latest` (`tag_name=v1.0.10`, non-draft/non-prerelease) and downloaded exe SHA-256 matches `SHA256SUMS.txt` (`cfc0e219...e566`).
+- **Previous release:** `v1.0.9` (`https://github.com/Not-RK/SmoothDeskEXT/releases/tag/v1.0.9`) at `71a3fbc` (`SmoothDeskEXT.exe` digest `sha256:166b66b8bf7768cd94b6ce436659c30c8bce0d485e1d93e214164c914111baa3`). Included in `v1.0.9` (release run `52537879233` green):
   - `98661962`: `Glass` (`Style::Mac`) frosted accent ambient glow backdrop (`backdrop.rs`)
   - `0aa64ee3` + `c630132c`: `Alt+Space` → `wp` / `>wp` centered Wallpaper panel shortcut
   - `0da971b1` + `f6ad03c1` + `c9a80915` + `6616c128`: `Win + Shift + W` global Wallpaper hotkey
