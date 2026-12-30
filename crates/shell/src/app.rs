@@ -618,7 +618,7 @@ impl App {
                     self.timer_done();
                 }
                 self.dirty |= topic::TIMER
-                    | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home || (p.what == What::Music && st.yt_playing)) {
+                    | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home || (p.what == What::Music && self.st.yt_playing)) {
                         topic::MEDIA
                     } else {
                         0

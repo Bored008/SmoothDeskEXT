@@ -141,7 +141,7 @@ fn now_playing(ui: &mut Ui, r: Rect) {
         ui.p.circle(bar.x + bar.w * v, bar.cy(), 4.5, tint.mix(c.text, 0.3));
         let s = ui.spot(line, "Position", 0.0, Act::Slide(Slide::Seek));
         s.role = Role::Slider;
-        s.value = Some((v * 100.0).round() as u8);
+        s.value = v;
     }
 
     // Transport buttons
