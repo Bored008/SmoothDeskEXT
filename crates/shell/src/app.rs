@@ -541,13 +541,13 @@ impl App {
             self.cancel(Tick::Stats);
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        let music = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Music);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing {
+        } else if music && playing {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -587,7 +587,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Music) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let open = self.top_shown().is_some();
@@ -1031,6 +1031,9 @@ impl App {
                         st.track = None;
                         st.cover = None;
                         self.tune();
+                        if self.st.track.is_none() && self.panel() == Some(&What::Music) {
+                            self.close(false);
+                        }
                         self.dirty |= topic::MEDIA;
                     }
                 }
@@ -1364,6 +1367,9 @@ impl App {
             None => st.cover = None,
         }
         st.track = t;
+        if st.track.is_none() && self.panel() == Some(&What::Music) {
+            self.close(false);
+        }
         self.dirty |= topic::MEDIA;
     }
 
@@ -1988,6 +1994,9 @@ impl App {
                     Quick::Wifi | Quick::Bluetooth => {
                         self.forget_password();
                         self.after(Tick::Rescan, 0);
+                        if matches!(q, Quick::Wifi) && self.st.net.scanning {
+                            self.after(Tick::Spin, 33);
+                        }
                     }
                     Quick::Main => {
                         let _ = self.to.net.send(net::Cmd::Refresh);
