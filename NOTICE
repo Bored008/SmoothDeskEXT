@@ -1,0 +1,18 @@
+LastWave CLI (vendored engine crates: lastwave-core, lastwave-os, lastwave-audio, lastwave-ytmusic)
+Copyright (c) 2026 LastWave contributors
+
+These crates are part of SmoothDeskEXT's native YouTube Music widget and are distributed
+under the GNU General Public License v3.0 (see LICENSE.lastwave). SmoothDeskEXT itself is
+distributed under the GNU General Public License v3.0 (see LICENSE).
+
+Third-party copyright and license notices are retained with incorporated code.
+Dependency licenses remain the property of their respective authors.
+
+Terminal application base portions:
+Copyright (c) 2026 parda21
+Distributed under the MIT license reproduced in THIRD_PARTY_LICENSES.md.
+Reference revision: 4b86401369e1d9a1c23b7c5f72e3e8b35b3fd3ea.
+
+Native stream cipher and InnerTube client profile portions adapted from Clash-Projects/firebird.
+
+Source: https://github.com/Clash-Projects/LastWave-CLI

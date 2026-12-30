@@ -102,3 +102,102 @@ mod tests {
         assert!((0..26).all(|i| left(i * 10) >= left(i * 10 + 10)));
     }
 }
+
+
+/// Animates a foreground window into a point on the bar while the requested
+/// close or minimize takes place. The frame lives only in memory.
+pub fn genie(window: isize, target: (i32, i32), action: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || unsafe {
+        let window = window as HWND;
+        let mut frame = RECT::default();
+        if GetForegroundWindow() != window || IsIconic(window) != 0
+            || DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&mut frame as *mut RECT).cast(), size_of::<RECT>() as u32) != 0
+        {
+            return action();
+        }
+        let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
+        if width <= 0 || height <= 0 || i64::from(width) * i64::from(height) > 24_000_000 {
+            return action();
+        }
+        let screen = GetDC(ptr::null_mut());
+        let source = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, width, height);
+        let old = SelectObject(source, bitmap);
+        let captured = !bitmap.is_null() && !source.is_null()
+            && BitBlt(source, 0, 0, width, height, screen, frame.left, frame.top, SRCCOPY) != 0;
+        ReleaseDC(ptr::null_mut(), screen);
+        if captured {
+            sweep(&frame, target, source, action);
+        } else {
+            action();
+        }
+        if !source.is_null() {
+            if !old.is_null() { SelectObject(source, old); }
+            DeleteDC(source);
+        }
+        if !bitmap.is_null() { DeleteObject(bitmap); }
+    });
+}
+
+unsafe fn sweep(frame: &RECT, target: (i32, i32), source: HDC, action: impl FnOnce()) {
+    let (left, top) = (frame.left.min(target.0 - 8), frame.top.min(target.1 - 8));
+    let (width, height) = (frame.right.max(target.0 + 8) - left, frame.bottom.max(target.1 + 8) - top);
+    if i64::from(width) * i64::from(height) > 24_000_000 { return action(); }
+    let overlay = CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+        windows_sys::core::w!("STATIC"), ptr::null(), WS_POPUP,
+        left, top, width, height, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null(),
+    );
+    if overlay.is_null() { return action(); }
+    let dc = GetDC(overlay);
+    let buffer = CreateCompatibleDC(dc);
+    let bitmap = CreateCompatibleBitmap(dc, width, height);
+    let old = SelectObject(buffer, bitmap);
+    const KEY: u32 = 0x00ff00ff;
+    let brush = CreateSolidBrush(KEY);
+    let area = RECT { left: 0, top: 0, right: width, bottom: height };
+    if !buffer.is_null() && !bitmap.is_null() && !brush.is_null() {
+        let origin = POINT { x: left, y: top };
+        let size = SIZE { cx: width, cy: height };
+        let zero = POINT::default();
+        let (sw, sh) = (frame.right - frame.left, frame.bottom - frame.top);
+        let draw = |t: f32| {
+            FillRect(buffer, &area, brush);
+            let lerp = |a: i32, b: i32, k: f32| (a as f32 + (b - a) as f32 * k).round() as i32;
+            for strip in 0..96 {
+                let (y0, y1) = (sh * strip / 96, sh * (strip + 1) / 96);
+                if y0 == y1 { continue; }
+                let row = strip as f32 / 95.0;
+                let near = if target.1 >= frame.bottom { row } else { 1.0 - row };
+                let pull = (t + t * (1.0 - t) * (near - 0.5)).clamp(0.0, 1.0);
+                let x0 = lerp(frame.left, target.0 - 5, pull);
+                let x1 = lerp(frame.right, target.0 + 5, pull);
+                let a = lerp(frame.top + y0, target.1, t);
+                let b = lerp(frame.top + y1, target.1 + 2, t);
+                StretchBlt(buffer, x0 - left, a - top, (x1 - x0).max(1), (b - a).max(1),
+                    source, 0, y0, sw, y1 - y0, SRCCOPY);
+            }
+            UpdateLayeredWindow(overlay, dc, &origin, &size, buffer, &zero, KEY, ptr::null(), ULW_COLORKEY);
+        };
+        draw(0.0);
+        ShowWindow(overlay, SW_SHOWNOACTIVATE);
+        action();
+        let start = std::time::Instant::now();
+        loop {
+            let time = (start.elapsed().as_secs_f32() / 0.24).min(1.0);
+            if time >= 1.0 { break; }
+            draw(time * time * (3.0 - 2.0 * time));
+            std::thread::sleep(std::time::Duration::from_millis(12));
+        }
+    } else {
+        action();
+    }
+    if !brush.is_null() { DeleteObject(brush); }
+    if !buffer.is_null() {
+        if !old.is_null() { SelectObject(buffer, old); }
+        DeleteDC(buffer);
+    }
+    if !bitmap.is_null() { DeleteObject(bitmap); }
+    ReleaseDC(overlay, dc);
+    DestroyWindow(overlay);
+}

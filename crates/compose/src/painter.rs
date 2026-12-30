@@ -179,6 +179,9 @@ impl Shared {
 }
 
 enum Data {
+    /// Native 32-bit Windows DIB pixels. Keep their original allocation and alignment.
+    Words(Vec<u32>),
+    Incompressible(Vec<u8>),
     Plain(Vec<u8>),
     /// Deflated. Once uploaded, the pixels are only needed again when the graphics driver was reset.
     Packed(Vec<u8>),
@@ -198,6 +201,10 @@ impl Bitmap {
         assert_eq!(bgra.len(), (w * h * 4) as usize);
         Rc::new(Bitmap { w, h, data: RefCell::new(Data::Plain(bgra)), gpu: RefCell::new(None) })
     }
+    pub fn from_words(w:u32,h:u32,words:Vec<u32>)->Rc<Bitmap>{
+        assert_eq!(words.len(),w as usize*h as usize);
+        Rc::new(Bitmap { w,h,data:RefCell::new(Data::Words(words)),gpu:RefCell::new(None) })
+    }
     /// Take less memory until it is uploaded again. Loses nothing, and costs something only the first time.
     pub fn pack(&self) {
         let mut data = self.data.borrow_mut();
@@ -206,12 +213,24 @@ impl Bitmap {
             small.shrink_to_fit();
             if small.len() < p.len() / 4 * 3 {
                 *data = Data::Packed(small);
+            } else if let Data::Plain(bytes) = &mut *data {
+                bytes.shrink_to_fit();
+                *data = Data::Incompressible(std::mem::take(bytes));
             }
         }
     }
+    /// The composition layer keeps its own copy after painting.
+    pub fn release_upload(&self) {
+        self.gpu.borrow_mut().take();
+    }
     fn with<T>(&self, f: impl FnOnce(&[u8]) -> T) -> Option<T> {
         match &*self.data.borrow() {
-            Data::Plain(p) => Some(f(p)),
+            Data::Words(p) => {
+                // All bytes are initialized and the vector remains borrowed throughout f.
+                let bgra=unsafe{std::slice::from_raw_parts(p.as_ptr().cast::<u8>(),std::mem::size_of_val(p.as_slice()))};
+                Some(f(bgra))
+            }
+            Data::Plain(p) | Data::Incompressible(p) => Some(f(p)),
             Data::Packed(s) => {
                 let size = (self.w * self.h * 4) as usize;
                 let p = miniz_oxide::inflate::decompress_to_vec_with_limit(s, size).ok().filter(|p| p.len() == size)?;

@@ -11,16 +11,25 @@ license.workspace = true
 name = "SmoothDeskEXT"
 path = "src/main.rs"
 
+[features]
+# Lets the shell of permanent mode be tried without touching Windows (wrapper.rs).
+dry = []
+
 [dependencies]
+lastwave-audio = { path = "../lastwave-audio" }
+lastwave-core = { path = "../lastwave-core" }
+lastwave-ytmusic = { path = "../lastwave-ytmusic" }
 rust-explorer = { path = "../files" }
 rtaskmgr-win32 = { path = "../tasks" }
-winrust-common = { path = "../common" }
+winrust-common = { path = "../common", features = ["apps"] }
 smooth-core.workspace = true
 smooth-motion.workspace = true
 smooth-compose.workspace = true
 smooth-platform.workspace = true
 serde_json.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 windows.workspace = true
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation","Win32_Graphics_Gdi","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse"] }
 windows-core.workspace = true
 windows-numerics.workspace = true
 

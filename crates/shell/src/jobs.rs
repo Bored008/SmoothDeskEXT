@@ -11,7 +11,7 @@ use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use smooth_platform::util::{data_dir, hwnd, thread, to_local};
 use smooth_platform::Post;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -40,6 +40,8 @@ pub enum Msg {
     Fetched(Result<smooth_core::release::Version, String>),
     /// It has taken the place of this one, which can end.
     Swapped(Result<(), String>),
+    /// Permanent mode was switched, or not.
+    Permanent(crate::permanent::Outcome),
     /// How much memory the cleaning gave.
     Freed(u64),
     Copied(Copied),
@@ -73,7 +75,10 @@ pub enum Msg {
     MusicPaused,
     MusicDeps(bool, bool),
     MusicInstalling(bool),
+    Yt(crate::music::YtMsg),
     Say(String, String),
+    /// Windows shows another picture than before.
+    OtherWallpaper,
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
@@ -207,6 +212,7 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
 
 #[derive(Clone, Copy)]
 pub struct StatsAsk {
+    pub network: bool,
     pub disks: bool,
     pub disk_activity: bool,
     /// Also list which programs take the most.
@@ -227,7 +233,7 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
             if ask.top {
                 link.send(Msg::Top(s.top(6)));
             }
-            link.send(Msg::Stats(s.sample(ask.disks, ask.disk_activity)));
+            link.send(Msg::Stats(s.sample_requested(ask.disks, ask.disk_activity, ask.network)));
         }
     });
     tx
@@ -547,13 +553,13 @@ fn find_bin(names: &[&str], extra: &[String]) -> Option<String> {
     None
 }
 
-fn locate_ytdlp() -> Option<String> {
+pub(crate) fn locate_ytdlp() -> Option<String> {
     let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
     let extra = [format!(r"{local}\Microsoft\WinGet\Links\yt-dlp.exe")];
     find_bin(&["yt-dlp.exe", "yt-dlp"], &extra)
 }
 
-fn locate_mpv() -> Option<String> {
+pub(crate) fn locate_mpv() -> Option<String> {
     let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
     let extra = [
         r"C:\Program Files\MPV Player\mpv.exe".to_string(),
@@ -617,7 +623,7 @@ pub fn install_music_deps(link: &Link) {
         link.send(Msg::MusicDeps(yt, mpv));
         link.send(Msg::MusicInstalling(false));
         let msg = if yt && mpv {
-            "Setup complete! Type \"m <song>\" in Alt+Space to stream".into()
+            "Setup complete! Press Win+Shift+Y or type \"m <song>\" in Alt+Space".into()
         } else {
             format!("Install incomplete ({}) — try winget manually or restart", failed.join(", "))
         };
@@ -636,7 +642,7 @@ pub fn music_play(link: &Link, query: String) {
         }
         let (Some(yt), Some(mpv)) = (locate_ytdlp(), locate_mpv()) else {
             link.send(Msg::MusicDeps(locate_ytdlp().is_some(), locate_mpv().is_some()));
-            link.send(Msg::Say("Music Bridge".into(), "Install yt-dlp & mpv in Settings -> Home panel".into()));
+            link.send(Msg::Say("Music Bridge".into(), "Install yt-dlp & mpv in Settings -> Bar -> Music (or Home panel)".into()));
             return;
         };
         if mpv_ipc("{ \"command\": [\"quit\"] }\n") {
@@ -885,6 +891,9 @@ pub fn agents(link: &Link) {
 
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
 pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
+    // A big picture takes longer than a small one. Only the last one asked for counts.
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    let mine = LAST.fetch_add(1, SeqCst) + 1;
     let link = link.clone();
     thread("wallpaper", move || {
         let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
@@ -897,7 +906,9 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
                 (id, p)
             })
             .collect();
-        link.send(Msg::Wallpaper(small, accent, blurred));
+        if LAST.load(SeqCst) == mine {
+            link.send(Msg::Wallpaper(small, accent, blurred));
+        }
     });
 }
 

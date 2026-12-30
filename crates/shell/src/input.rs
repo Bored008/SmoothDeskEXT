@@ -90,7 +90,7 @@ impl App {
     fn at_the_edge(&mut self, n: usize) {
         // What is full screen has the edge to itself: a video has buttons there, and in a game the
         // pointer goes anywhere without being seen.
-        if self.off() || self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
+        if self.game || self.off() || self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
             return;
         }
         // While the bar is away, a panel in the middle of the screen hears the pointer too.
@@ -135,13 +135,14 @@ impl App {
                     return;
                 }
                 match (slot, drag.clone()) {
-                    (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
+                    (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG && (x - px).abs() >= (y - py).abs() => {
                         let place = *place;
                         self.hide_tip();
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
+
                     (Slot::Sheet, Some(key)) if key == settings::MOVE && far > SHEET_DRAG => {
                         let (slot, place, px, py) = (*slot, *place, *px, *py);
                         let Some((r, true)) = self.screens[n].surface(Slot::Sheet).map(|s| (s.rect, matches!(s.what, What::Settings(_)))) else { return };
@@ -150,7 +151,7 @@ impl App {
                         self.grab = Grab::Sheet { grip: (px - r.x, py - r.y) };
                         self.drag_sheet(n, x, y);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
+                    (Slot::Bar(i), _) if far > ISLAND_DRAG && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
                         self.hide_tip();
@@ -380,6 +381,11 @@ impl App {
         }
         let Some((slot, place)) = hit else { return };
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
+            if slot == Slot::Bar(Island::Apps) && button == Button::Left && self.is_island(n, slot) && self.shown.panel.is_none() {
+                win::capture(Some(h));
+                self.grab = Grab::Island(Island::Apps);
+                return;
+            }
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
@@ -426,7 +432,10 @@ impl App {
                     self.act(Act::TimerPick(*by), at);
                     self.after(Tick::Repeat, 400);
                 }
-                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take }
+                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: if slot == Slot::Bar(Island::Apps) && ((x - r.x).min(r.right() - x) <= 6.0
+                    || (y - r.y).min(r.bottom() - y) <= 7.0 || win::held(VK_SHIFT)) {
+                    None
+                } else { spot.drag.clone() }, take: spot.take }
             }
         };
     }
@@ -571,6 +580,9 @@ impl App {
     pub fn slide_to(&mut self, s: &Slide, v: f32) {
         match s {
             Slide::Volume => {
+                if self.st.pill() == Pill::Volume && self.st.brightness_hint.is_none() {
+                    self.st.volume_until = Some(Instant::now() + Duration::from_millis(1500));
+                }
                 if self.st.sound.muted && v > 0.0 {
                     let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 }
@@ -593,18 +605,31 @@ impl App {
                 self.dirty |= topic::SOUND;
             }
             Slide::Seek => {
-                if let Some(t) = &mut self.st.track {
+                if self.panel() == Some(&What::Music) || (self.st.cfg.bar.yt_music_widget && self.st.yt_track.is_some()) {
+                    if self.st.yt_duration_ms > 0 {
+                        self.st.yt_position_ms = (self.st.yt_duration_ms as f32 * v).round() as u32;
+                        self.st.yt_pos_at = Instant::now();
+                        self.dirty |= topic::MEDIA;
+                    }
+                } else if let Some(t) = &mut self.st.track {
                     (t.position, t.at) = (t.duration * v as f64, Instant::now());
                     self.dirty |= topic::MEDIA;
                 }
             }
-            Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Tint => self.set_tint(0.3 + 0.65 * v),
+            Slide::WorkAreaGap => self.set(|c| c.bar.work_area_gap = (f32::from(Bar::GAP_MAX) * v).round() as u8),
+            Slide::EdgeGap => self.set(|c| c.bar.edge_gap = (f32::from(Bar::GAP_MAX) * v).round() as u8),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
     fn slide_end(&mut self, s: &Slide) {
         // A song is moved once, when the finger lifts.
-        if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
+        if matches!(s, Slide::Seek) && (self.panel() == Some(&What::Music) || (self.st.cfg.bar.yt_music_widget && self.st.yt_track.is_some())) {
+            let pos = self.st.yt_position_ms;
+            if let Some(yt) = &self.yt {
+                yt.seek(pos);
+            }
+        } else if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             if t.app == "SmoothMusic" {
                 crate::jobs::music_seek(t.position);
             } else {
@@ -674,6 +699,11 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
+        if place.and_then(|p| self.screens[n].spot(slot, p))
+            .is_some_and(|(spot, _)| matches!(spot.act, Act::Slide(Slide::Tint))) {
+            self.set_tint(self.st.cfg.look.tint + 0.0325 * delta as f32 / 120.0);
+            return;
+        }
         // The wheel sets the timer where it points.
         let step = match place.and_then(|p| self.screens[n].spot(slot, p)).map(|s| s.0.act.clone()) {
             Some(Act::TimerUnit(step)) => Some(step),
@@ -714,6 +744,7 @@ impl App {
         self.volume_shown();
     }
     pub fn volume_shown(&mut self) {
+        self.st.brightness_hint = None;
         self.st.volume_until = Some(Instant::now() + Duration::from_millis(1500));
         self.dirty |= topic::SOUND | topic::PILL;
     }
@@ -723,7 +754,9 @@ impl App {
     /// The field that has the caret when nothing else does.
     fn home_field(&self) -> Option<Field> {
         match self.panel()? {
+            What::Start if self.st.folder_edit.is_some() => Some(Field::Folder),
             What::Start | What::Find => Some(Field::Search),
+            What::Music => Some(Field::Music),
             What::Clips => Some(Field::Clips),
             _ => None,
         }
@@ -865,6 +898,11 @@ impl App {
     // The keyboard.
 
     fn key_down(&mut self, k: u16) {
+        if self.panel() == Some(&What::Switcher)
+            && matches!(VIRTUAL_KEY(k), VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_TAB | VK_RETURN | VK_ESCAPE | VK_DELETE)
+        {
+            return self.switch_key(VIRTUAL_KEY(k));
+        }
         let k = VIRTUAL_KEY(k);
         self.key_used = false;
         if self.composing() {
@@ -878,6 +916,17 @@ impl App {
         let searching = matches!(self.panel(), Some(What::Start | What::Find)) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
+            VK_ESCAPE if self.panel() == Some(&What::Start) && self.st.folder_edit.is_some() => {
+                self.st.folder_edit = None;
+                self.set_field(Some(Field::Search));
+                self.dirty |= topic::VIEW;
+                return;
+            }
+            VK_ESCAPE if self.panel() == Some(&What::Start) && self.st.folder_view.is_some() && !searching => {
+                self.st.folder_view = None;
+                self.dirty |= topic::VIEW;
+                return;
+            }
             VK_ESCAPE => {
                 match self.st.field {
                     Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
@@ -1129,10 +1178,12 @@ impl App {
             }
         };
         match k {
+            Key::Settings => toggle(self, What::Settings(Page::General), false),
             Key::Win => toggle(self, What::Start, true),
             Key::Search => toggle(self, What::Start, false),
             Key::Find => toggle(self, What::Find, false),
             Key::Wall => toggle(self, What::Widget(smooth_core::config::Island::Wallpaper), false),
+            Key::MusicWidget => toggle(self, What::Music, false),
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
@@ -1141,18 +1192,10 @@ impl App {
             Key::DeskMenu(x, y) => crate::parts::on_desktop(1, x, y),
             Key::DeskNear => crate::parts::on_desktop(0, 0, 0),
             Key::DeskKey => crate::parts::on_desktop(2, 0, 0),
+            Key::DeskDismiss => crate::parts::on_desktop(6, 0, 0),
             Key::DeskLook(close) => crate::parts::on_desktop(if close { 5 } else { 4 }, 0, 0),
             Key::DeskPaste => crate::parts::on_desktop(3, 0, 0),
-            Key::Notifications => {
-                if self.panel() == Some(&What::Home) && self.st.tab != Tab::Notes {
-                    self.set_field(None);
-                    self.st.tab = Tab::Notes;
-                    self.open(What::Home, Some(self.here()), None);
-                } else {
-                    self.st.tab = Tab::Notes;
-                    toggle(self, What::Home, false);
-                }
-            }
+            Key::Notifications => toggle(self, What::Clock, false),
             Key::Tray => {
                 self.open(What::Quick(Quick::Main), Some(self.here()), None);
                 // The icons only have places once Quick settings has been painted.
@@ -1177,12 +1220,29 @@ impl App {
                     self.windows();
                     self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
                     self.st.switch = self.switch_all.clone();
-                    self.st.selected = 0;
+                    self.st.selected = self.st.switch.iter().position(|&h| h == self.st.active)
+                        .unwrap_or_else(|| if back { 0 } else { self.st.switch.len().saturating_sub(1) });
                     self.st.drafts.remove(&Field::Filter);
                     // A quick press switches at once, without showing anything.
                     self.after(Tick::Switcher, 90);
                 }
                 self.choose(if back { -1 } else { 1 });
+            }
+            Key::SwitchOpen(back) => {
+                let step = if back { -1 } else { 1 };
+                if self.panel() == Some(&What::Switcher) && !self.st.switch.is_empty() {
+                    self.choose(step);
+                    return;
+                }
+                self.clear_switch();
+                self.windows();
+                self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
+                self.st.switch.clone_from(&self.switch_all);
+                if self.st.switch.is_empty() { return; }
+                self.st.selected = self.st.switch.iter().position(|&h| h == self.st.active).unwrap_or(0);
+                self.st.drafts.remove(&Field::Filter);
+                self.choose(step);
+                self.open(What::Switcher, Some(self.here()), None);
             }
             Key::Native(k, shift) => self.native(VIRTUAL_KEY(k), shift),
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
@@ -1199,16 +1259,29 @@ impl App {
     fn native(&mut self, k: VIRTUAL_KEY, shift: bool) {
         let program = match k {
             VK_L => return util::session::lock(),
-            VK_UP | VK_DOWN => return wins::resize(wins::foreground(), k == VK_UP),
-            VK_S if shift => "ms-screenclip:",
+            VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT => {
+                let dir = if k == VK_LEFT { -1 } else { (k == VK_RIGHT) as i32 };
+                return wins::snap(wins::foreground(), dir, k == VK_UP);
+            }
+            VK_S if shift => {
+                if self.st.general().smooth_snip.unwrap_or(self.st.permanent.active) { return crate::snip::start(self); }
+                return util::thread("snip", || { util::run("ms-screenclip:", "", false); });
+            }
             VK_G => "ms-gamebar:",
             VK_I => "ms-settings:",
             VK_P => "DisplaySwitch.exe",
-            VK_E => "explorer.exe",
+            VK_E => {
+                let own = self.st.general().own_files;
+                return util::thread("open", move || crate::parts::open(true, own));
+            }
             VK_R => {
                 self.close(false);
                 return util::thread("run", || {
-                    taskbar::run_dialog();
+                    if smooth_platform::shell::active() {
+                        smooth_platform::shell::run_dialog();
+                    } else {
+                        taskbar::run_dialog();
+                    }
                 });
             }
             VK_D | VK_M => return self.show_desktop(),
@@ -1249,11 +1322,11 @@ impl App {
         match k {
             VK_ESCAPE => return self.end_switch(true),
             VK_LEFT => return self.choose(-1),
-            VK_RIGHT => return self.choose(1),
+            VK_RIGHT | VK_TAB => return self.choose(1),
             VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
             VK_DELETE => {
                 if let Some(h) = self.st.switch.get(self.st.selected).copied() {
-                    wins::close(h);
+                    self.genie_window(h, self.here(), wins::close);
                     self.st.wins.retain(|x| x.hwnd != h);
                     self.st.switch.retain(|x| *x != h);
                     self.switch_all.retain(|x| *x != h);
@@ -1342,7 +1415,25 @@ impl App {
                 self.last = (sx, sy);
                 self.at_the_edge(n);
                 let (x, y) = self.screens[n].desktop_point(sx, sy);
-                let on_pill = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
+                let screen = &self.screens[n];
+                let hit = screen.hit(&self.st, x, y);
+                let on_pill = matches!(hit, Some((Slot::Bar(Island::Pill), _)));
+                use crate::app::DragTarget;
+                let (l,t,r,b) = screen.area(&self.st);
+                let target = if hit.is_none() && (l..r).contains(&sx) && (t..b).contains(&sy) { Some(DragTarget::Desktop(screen.m.id)) } else { hit.and_then(|(slot, place)| {
+                    if !matches!(slot, Slot::Bar(_)) { return None; }
+                    let (spot, _) = screen.spot(slot, place?)?;
+                    match &spot.act {
+                        Act::App(id) => self.windows_of(id, screen.m.id).first().copied().map(DragTarget::Window),
+                        Act::ShowDesktop => Some(DragTarget::Desktop(screen.m.id)),
+                        _ => None,
+                    }
+                }) };
+                if self.drag_target != target {
+                    self.drag_target = target;
+                    self.cancel(Tick::DragActivate);
+                    if target.is_some() { self.after(Tick::DragActivate, 450); }
+                }
                 if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
                     (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
                     if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
@@ -1351,11 +1442,19 @@ impl App {
                 }
                 self.cancel(Tick::Unhover);
             }
-            None => self.after(Tick::Unhover, 350),
+            None => {
+                self.drag_target = None;
+                self.cancel(Tick::DragActivate);
+                self.after(Tick::Unhover, 350);
+            }
         }
     }
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;
+        let desktop = matches!(self.drag_target, Some(crate::app::DragTarget::Desktop(_)));
+        self.drag_target = None;
+        self.cancel(Tick::DragActivate);
+        if desktop { return; }
         if !files.is_empty() {
             self.keep(StashKind::Files(files));
         } else if let Some(t) = text.filter(|t| !t.trim().is_empty()) {

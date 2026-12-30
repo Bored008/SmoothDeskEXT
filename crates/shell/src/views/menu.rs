@@ -66,12 +66,29 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::StartFolder(name) => vec![
+            i(g::FOLDER, tr("Open"), Act::ViewFolder(Some(name.clone()))),
+            None,
+            bad(g::DELETE, tr("Delete"), Act::RemoveFolder(name.clone())),
+        ],
         Menu::StartApp(id) => {
             let [run, pins, gone] = search::with_app(st, id);
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone()))];
             v.extend(run.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             v.push(None);
             v.extend(pins.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
+            let pinned = crate::views::start::pinned(st);
+            if pinned.contains(id) {
+                v.push(i(g::FOLDER, &format!("+  {}…", tr("Folder")), Act::GroupPin(id.clone(), None)));
+                let current = st.cfg.bar.start_folders.get(id);
+                if current.is_some() {
+                    v.push(i(g::PIN, tr("Pinned"), Act::GroupPin(id.clone(), Some(String::new()))));
+                }
+                let names = pinned.iter().filter_map(|k| st.cfg.bar.start_folders.get(k)).collect::<std::collections::BTreeSet<_>>();
+                for name in names.into_iter().filter(|n| Some(*n) != current).take(6) {
+                    v.push(i(g::FOLDER, name, Act::GroupPin(id.clone(), Some(name.clone()))));
+                }
+            }
             if !gone.is_empty() {
                 v.push(None);
                 v.extend(gone.into_iter().map(|(glyph, label, act)| bad(glyph, label, act)));
@@ -94,14 +111,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 None,
             ]);
             v.extend(crate::tools::TOOLS[..crate::tools::IN_MENU].iter().map(|t| i(t.glyph, tr(t.name), Act::Run(t.line.into(), false))));
-            v.extend([
-                None,
-                i(g::FOLDER, tr("Files"), Act::Files),
-                i(g::SPEED, tr("Task Manager"), Act::Tasks),
-                i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
-                None,
-                i(g::CLOSE, tr("Quit"), Act::Quit),
-            ]);
+            v.extend([None, i(g::FOLDER, tr("Files"), Act::Files), i(g::SPEED, tr("Task Manager"), Act::Tasks)]);
+            if !st.permanent.active {
+                v.push(i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer));
+            }
+            if !st.permanent.fixed() {
+                v.extend([None, i(g::CLOSE, tr("Quit"), Act::Quit)]);
+            }
             v
         }
         Menu::Language => {

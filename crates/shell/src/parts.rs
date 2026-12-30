@@ -10,7 +10,7 @@ use smooth_platform::image::Pixels;
 use smooth_core::tasks::EXPLORER;
 use smooth_platform::{util, wins};
 use windows::core::HSTRING;
-use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use winrust_common::{home, launch, Lang};
@@ -146,15 +146,16 @@ pub fn take_folders() {
 pub fn give_folders() {
     FOLDERS.into_iter().for_each(give);
 }
-fn ours(key: &str) -> Option<bool> {
-    let command = util::reg_text(HKEY_CURRENT_USER, &format!(r"{key}\command"), "");
-    if command.is_none() && util::reg_keys(HKEY_CURRENT_USER, key).is_empty() {
+/// `None`: nobody has said anything there.
+pub fn ours(root: HKEY, key: &str) -> Option<bool> {
+    let command = util::reg_text(root, &format!(r"{key}\command"), "");
+    if command.is_none() && util::reg_keys(root, key).is_empty() {
         return None;
     }
     Some(command.is_some_and(|c| c.contains(&format!("\" {FILES} \""))))
 }
 fn take(key: &str, line: &str) {
-    if ours(key) == Some(false) {
+    if ours(HKEY_CURRENT_USER, key) == Some(false) {
         return;
     }
     let command = format!(r"{key}\command");
@@ -167,7 +168,7 @@ fn take(key: &str, line: &str) {
     }
 }
 fn give(key: &str) {
-    if ours(key) == Some(true) {
+    if ours(HKEY_CURRENT_USER, key) == Some(true) {
         util::reg_delete_tree(HKEY_CURRENT_USER, key);
     }
 }
@@ -304,6 +305,9 @@ pub fn reveal(path: &str) {
 fn zip_mark() -> std::path::PathBuf {
     util::data_dir().join("apps").join("rust-explorer").join("zip-default-app")
 }
+pub fn hold_preview() -> std::path::PathBuf {
+    zip_mark().with_file_name("hold-preview")
+}
 pub fn own_zip() -> bool {
     !zip_mark().exists()
 }
@@ -328,7 +332,9 @@ mod tests {
         take(&key, &format!("\"C:\\a.exe\" {FILES} \"%1\""));
         assert!(command("").is_some_and(|c| c.ends_with("--files \"%1\"")) && command("DelegateExecute").as_deref() == Some(""));
         give(&key);
-        assert_eq!((ours(&key), command("")), (None, None));
+        assert_eq!((ours(HKEY_CURRENT_USER, &key), command("")), (None, None));
+        // Simulate the other application on a fresh, non-volatile class.
+        util::reg_delete_tree(HKEY_CURRENT_USER, &root);
         // Another program's is left alone, both ways.
         util::reg_set_text(HKEY_CURRENT_USER, &format!(r"{key}\command"), "", "other.exe \"%1\"").unwrap();
         take(&key, "x");

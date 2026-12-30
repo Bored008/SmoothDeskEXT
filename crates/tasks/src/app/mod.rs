@@ -257,6 +257,7 @@ pub struct App {
 
 pub type StartupRead = (u32, Vec<crate::startup::Item>);
 
+pub const SEARCH_TIMER: usize = 0x5ca4;
 pub const GATHERED: u32 = WM_APP + 0x51;
 pub const STARTUP_READ: u32 = WM_APP + 0x52;
 pub const STARTUP_SET: u32 = WM_APP + 0x53;

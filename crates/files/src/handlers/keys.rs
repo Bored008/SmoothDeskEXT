@@ -19,6 +19,7 @@ pub(crate) fn allow_fullscreen_key(in_text_input: bool, mods: u32, vk: u32) -> b
 fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32, is_desk: bool, is_this_pc: bool) -> Option<winrust_common::shortcuts::Action> {
     use winrust_common::shortcuts::{ALL, Action, Tool, MOD_ALT, MOD_CONTROL};
     let is = |a: Action| table[a as usize].matches(mods, vk);
+    if is_desk && is(Action::ExplorerQuickLook) { return Some(Action::ExplorerQuickLook); }
     if !is_desk {
         for a in [
             Action::ExplorerParent,
@@ -241,6 +242,17 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn desktop_preview_uses_the_configured_key() {
+        use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_ALT};
+        let mut table = defaults();
+        let key = Action::ExplorerQuickLook;
+        assert_eq!(super::resolve_explorer_shortcut(&table, 0x20, 0, true, false), Some(key));
+        table[key as usize] = Shortcut::new(MOD_ALT, 0x51);
+        assert_eq!(super::resolve_explorer_shortcut(&table, 0x51, MOD_ALT, true, false), Some(key));
+        assert_ne!(super::resolve_explorer_shortcut(&table, 0x20, 0, true, false), Some(key));
+    }
+
     #[test]
     fn alt_p_is_the_details_pane_unless_the_user_took_it() {
         use super::details_key;

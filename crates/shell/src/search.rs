@@ -107,6 +107,14 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         let (name, dir) = (at.file_name().unwrap_or(at.as_os_str()).to_string_lossy(), at.parent().map(|d| d.to_string_lossy()).unwrap_or_default());
         return vec![hit(&name, &dir, IconRef::Glyph(g::FILE), tr("File"), Act::Url(p.clone()), 58)];
     }
+    // Music widget shortcuts (`music`/`>music` open widget; `m <song>`/`>m <song>` open with search results, never auto-play).
+    let mq = q.strip_prefix('>').map(str::trim).unwrap_or(q);
+    if mq.eq_ignore_ascii_case("music") {
+        return vec![hit("Music", "YouTube Music", IconRef::Glyph(g::HEADPHONES), tr("Command"), Act::Open(What::Music), 995)];
+    }
+    if let Some(song) = mq.strip_prefix("m ").or_else(|| mq.strip_prefix("M ")).map(str::trim).filter(|s| !s.is_empty()) {
+        return vec![hit(&format!("Search: {song}"), "YouTube Music", IconRef::Glyph(g::HEADPHONES), tr("Command"), Act::YtOpenSearch(song.to_string()), 995)];
+    }
     // Drive letters (`d:`) and common user folders (`downloads`, `desktop`, ...).
     if let Some((label, path)) = smooth_platform::files::drive_or_folder(q) {
         let icon = if path.len() <= 3 { g::DISK } else { g::FOLDER };
@@ -124,11 +132,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if q.eq_ignore_ascii_case("wp") || q.eq_ignore_ascii_case(">wp") {
         return vec![hit(&tr("Wallpaper"), "Local & Wallhaven", IconRef::Glyph(g::PICTURE), tr("Command"), Act::Open(What::Widget(smooth_core::config::Island::Wallpaper)), 995)];
     }
-    // Music stream bridge (`m <song>` via yt-dlp + mpv).
-    if let Some(song) = q.strip_prefix("m ").map(str::trim).filter(|s| !s.is_empty()) {
-        return vec![hit(&format!("Play: {song}"), "yt-dlp + mpv audio stream", IconRef::Glyph(g::SPEAKER), tr("Command"), Act::MusicPlay(song.to_string()), 995)];
-    }
-    let commands: [(&'static str, char, Act); 17] = [
+    let commands: [(&'static str, char, Act); 18] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -136,6 +140,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Shut down", g::POWER, Act::Session(Session::ShutDown)),
         ("Sign out", g::SIGN_OUT, Act::Session(Session::SignOut)),
         ("Focus", g::FOCUS, Act::Focus),
+        ("Music", g::HEADPHONES, Act::Open(What::Music)),
         ("Quick settings", g::SETTINGS, Act::Open(What::Quick(Quick::Main))),
         ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
         ("OCR (Copy text)", g::PICTURE, Act::Ocr),
@@ -333,5 +338,17 @@ mod tests {
         let after = refresh(&st, "notep", &prev);
         assert!(!after.iter().any(|h| matches!(&h.act, Act::Launch(id) if id == "notepad")));
         assert!(after.iter().any(|h| matches!(&h.icon, IconRef::File(p) if p == r"C:\notes.txt")));
+    }
+    #[test]
+    fn music_commands_open_widget_without_autoplay() {
+        let st = state();
+        for q in ["music", ">music"] {
+            let v = results(&st, q);
+            assert!(!v.is_empty() && matches!(v[0].act, Act::Open(What::Music)), "query={q}");
+        }
+        for q in ["m lofi", ">m lofi"] {
+            let v = results(&st, q);
+            assert!(!v.is_empty() && matches!(&v[0].act, Act::YtOpenSearch(s) if s == "lofi"), "query={q}");
+        }
     }
 }

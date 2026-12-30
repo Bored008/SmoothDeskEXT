@@ -78,7 +78,7 @@ fn unlist() {
     util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
 }
-fn start_with_windows(path: &str) -> Done {
+pub fn start_with_windows(path: &str) -> Done {
     if task::add(APP, path).is_ok() {
         unlist();
         return Ok(());
@@ -100,8 +100,31 @@ pub fn hurry_autostart() {
 // only an administrator can change it.
 
 const KEYS: &str = "Smooth keys";
+/// A file that only an administrator can change.
+pub fn protected(name: &str) -> PathBuf {
+    folder("ProgramFiles", "Smooth").join(name)
+}
 fn keys_file() -> PathBuf {
-    folder("ProgramFiles", r"Smooth\smooth-keys.exe")
+    protected("smooth-keys.exe")
+}
+/// Put a program where another one may be running: that one steps aside.
+pub fn put(from: &Path, to: &Path) -> Done {
+    let same = || Some(std::fs::read(from).ok()? == std::fs::read(to).ok()?);
+    if same() == Some(true) {
+        return Ok(());
+    }
+    let old = to.with_extension("old.exe");
+    let _ = std::fs::remove_file(&old);
+    if to.exists() && std::fs::remove_file(to).is_err() {
+        std::fs::rename(to, &old).map_err(wrong)?;
+    }
+    std::fs::copy(from, to).map(drop).map_err(wrong)
+}
+/// The helper, where there is one, is of this version from now on.
+pub fn keys_renew() {
+    if keys_file().exists() {
+        let _ = keys_install();
+    }
 }
 /// Start it, where it has been set up.
 pub fn keys_run() {
@@ -128,10 +151,11 @@ pub fn keys_remove() -> Done {
     if to.exists() {
         std::fs::remove_file(&to).map_err(wrong)?;
     }
+    crate::permanent::clean();
     let _ = std::fs::remove_dir(to.parent().unwrap_or(&to));
     Ok(())
 }
-fn keys_end() {
+pub(crate) fn keys_end() {
     let _ = Command::new("taskkill.exe").args(["/F", "/IM", "smooth-keys.exe"]).creation_flags(CREATE_NO_WINDOW.0).status();
     std::thread::sleep(Duration::from_millis(300));
 }
@@ -213,6 +237,9 @@ pub fn uninstall() -> Done {
     crate::parts::give_folders();
     taskbar::restore();
     set_autostart(false)?;
+    if crate::permanent::taken() {
+        crate::permanent::ask(false);
+    }
     if keys_file().exists() {
         util::run(&exe().to_string_lossy(), "--keys-remove", true);
         // Our own file may be about to go.

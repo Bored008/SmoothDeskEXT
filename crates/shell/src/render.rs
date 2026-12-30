@@ -38,6 +38,11 @@ pub fn run(args: &[String]) -> Result<()> {
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         let name = args.first().map_or("bar", |s| s.as_str());
+        if name=="snip" {
+            let (w,h)=((368.*scale).round() as u32,(76.*scale).round() as u32);
+            let bgra=gfx.offscreen(w,h,scale,|p|crate::snip::draw(p,&st.pal,None,0.,if has("hover") { 1 } else { 0 }))?;
+            return os::image::save_png(std::path::Path::new(args.get(1).map_or("out.png",String::as_str)),&Pixels{w,h,bgra});
+        }
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
             let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && smooth_core::i18n::find(a).is_none() && !a.contains('=')).collect();
@@ -86,6 +91,34 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
+        "music" => {
+            st.yt_track = Some(lastwave_core::player::CurrentTrack {
+                uri: "ytmusic:track:demo".into(),
+                name: "Midnight City".into(),
+                artists: vec!["M83".into()],
+                artist_uris: vec![],
+                album: "Hurry Up, We're Dreaming".into(),
+                album_uri: None,
+                duration_ms: 243_000,
+                cover_url: None,
+                cover_url_large: None,
+            });
+            st.yt_playing = true;
+            st.yt_position_ms = 64_000;
+            st.yt_duration_ms = 243_000;
+            st.yt_results = vec![lastwave_core::catalog::Track {
+                uri: "ytmusic:track:demo".into(),
+                name: "Midnight City".into(),
+                artists: vec!["M83".into()],
+                artist_uris: vec![],
+                album: "Hurry Up, We're Dreaming".into(),
+                album_uri: String::new(),
+                duration_ms: 243_000,
+                image_url: None,
+            }];
+            What::Music
+        }
+        "clock" => What::Clock,
         "home-exact" => {
             (st.timer, st.timer_exact) = (None, true);
             What::Home
@@ -93,11 +126,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
-            What::Home
+            What::Clock
         }
         "notes" => {
             st.tab = Tab::Notes;
-            What::Home
+            What::Clock
         }
         "start" => What::Start,
         "find" => {
@@ -151,6 +184,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
+        "quick-display" => { st.screens.clear(); What::Quick(Quick::Main) },
         "tray-quick" | "tray-pins" | "tray-bar" => {
             for (id, label) in [
                 ("Microsoft.Windows.Explorer", "Explorer"),
@@ -214,6 +248,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
+            Some(("settings", "permanent")) => {
+                st.permanent = crate::state::Permanent { on: true, ..Default::default() };
+                What::Settings(Page::General)
+            }
+            Some(("menu", "permanent")) => {
+                st.permanent = crate::state::Permanent { on: true, active: true, ..Default::default() };
+                What::Menu(Menu::Bar)
+            }
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {

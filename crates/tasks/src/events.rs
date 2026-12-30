@@ -168,6 +168,11 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 a.on_startup_set();
                 Some(0)
             }
+            WM_TIMER if w == crate::app::SEARCH_TIMER => {
+                unsafe { KillTimer(hwnd, w) };
+                a.apply_search();
+                Some(0)
+            }
             WM_TIMER if w == REPAINT_TIMER => unsafe {
                 KillTimer(hwnd, w);
                 InvalidateRect(hwnd, std::ptr::null(), 0);

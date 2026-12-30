@@ -105,7 +105,7 @@ The first version of Smooth Desktop. It starts from Smooth 0.6.0 and the explore
 - A look into the selected file with the space bar: pictures, Photoshop files, music and videos.
 - A task manager with processes, performance, startup, services and rules. Ctrl+Shift+Esc opens it.
 - The menu of the desktop, and pasting there, work like in the explorer.
-- New versions install themselves while you are away, without a question. The switch is "Auto-update" under Settings → About.
+- New versions install themselves while you are away, without a question. The switch is "Auto-update" under Settings â†’ About.
 - Commands and tools of Windows in the search.
 
 ### Better
@@ -130,15 +130,15 @@ What follows was written for [Smooth](https://github.com/fursonek/smooth), by it
 ### New
 
 - Alt+Space opens a quick search in any program: one line in the upper part of the screen, with what it finds below. It can be switched
-  off under Settings → Shortcuts.
+  off under Settings â†’ Shortcuts.
 - Smooth speaks 16 languages: English, Czech, German, Spanish, French, Italian, Hungarian, Polish, Portuguese, Vietnamese, Turkish,
   Russian, Japanese, Korean, and Chinese in both ways of writing. It follows the language of Windows, or the one you choose under
-  Settings → General.
+  Settings â†’ General.
 - "Dentist tomorrow 3pm" works in all of them, and so does a timer. Smooth also understands the languages of the keyboards you have
   installed.
-- A button in the corner shows the desktop, and a second click brings your windows back. Turn on "Show desktop" under Settings → Bar →
+- A button in the corner shows the desktop, and a second click brings your windows back. Turn on "Show desktop" under Settings â†’ Bar â†’
   Islands. It can be dragged along the bar like the others.
-- Win and Alt+Tab can open Smooth in full-screen games too. They follow what you chose under Settings → Shortcuts.
+- Win and Alt+Tab can open Smooth in full-screen games too. They follow what you chose under Settings â†’ Shortcuts.
 - Win+N opens the notifications, Win+Ctrl+V the volume of each app, and Ctrl+Esc opens Start.
 - The clipboard list has a button that clears everything you did not keep, and buttons to copy, keep and delete on the chosen row.
 - A click on the cover or the title of a song opens its player.
@@ -196,14 +196,14 @@ More than fifty people made this version. For the languages, thank you @AlexBrin
 
 ### New
 
-- Icons of programs in the background can be pinned to the bar. Choose "Pin icons" in quick settings, or go to Settings → Bar → Tray
+- Icons of programs in the background can be pinned to the bar. Choose "Pin icons" in quick settings, or go to Settings â†’ Bar â†’ Tray
   icons.
-- With a bar on every screen, each can show only the apps that have a window there. It is "Open apps" under Settings → Bar.
-- Panels can float beside the bar, so nothing on it moves when they open. Turn on "Floating panels" under Settings → Bar.
+- With a bar on every screen, each can show only the apps that have a window there. It is "Open apps" under Settings â†’ Bar.
+- Panels can float beside the bar, so nothing on it moves when they open. Turn on "Floating panels" under Settings â†’ Bar.
 - The preview of a player has buttons for previous, pause and next, and they reach that player and no other.
 - The volume of each app is one click away: the arrow next to the volume in quick settings.
 - The size of the app icons on the bar can be chosen, from 16 to 32 pixels.
-- A middle click can close an app instead of opening a new window. There is a switch for it under Settings → Bar.
+- A middle click can close an app instead of opening a new window. There is a switch for it under Settings â†’ Bar.
 - The disk island can show how busy the disk is instead of the free space.
 - The accent can be the one of Windows. That also follows programs with moving wallpapers when they set it.
 - The brightness of a screen that shows HDR can be changed.
@@ -269,7 +269,7 @@ Most of this comes from people who found the cause or sent the fix. Thank you @s
   right where you were typing. What you need often can be kept for good.
 - A screenshot flies into the pill and waits there for a few seconds. Drag it into a chat or a folder, or point at it for a closer
   look and draw on it. It goes away by itself and stays in the list. If you would rather not see it, there is a switch under
-  *Settings → Notifications*.
+  *Settings â†’ Notifications*.
 - Everything in the list can be dragged out into any program.
 
 ### Better

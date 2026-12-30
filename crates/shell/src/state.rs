@@ -23,9 +23,13 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    /// The clock and calendar, opened from the date and time in the status island.
+    Clock,
     Start,
     /// The quick search in the upper part of the screen.
     Find,
+    /// Native YouTube Music widget.
+    Music,
     Code,
     /// What was copied, to choose from.
     Clips,
@@ -60,6 +64,7 @@ pub enum Quick {
 pub enum Menu {
     App(String),
     StartApp(String),
+    StartFolder(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -99,6 +104,7 @@ pub enum Tab {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
+    Folder,
     Search,
     Todo,
     Agenda,
@@ -112,6 +118,15 @@ pub enum Field {
     /// The search in what was copied.
     Clips,
     Wallhaven,
+    Music,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MusicTab {
+    #[default]
+    Results,
+    Queue,
+    Lyrics,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -146,6 +161,8 @@ pub enum Slide {
     Seek,
     Tint,
     IconSize,
+    WorkAreaGap,
+    EdgeGap,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,6 +192,9 @@ pub enum Act {
     Pin(String),
     Unpin(String),
     StartPin(String, bool),
+    GroupPin(String, Option<String>),
+    ViewFolder(Option<String>),
+    RemoveFolder(String),
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),
@@ -249,6 +269,18 @@ pub enum Act {
     MusicStop,
     MusicCheck,
     MusicInstall,
+    BarMusicExpand,
+    YtSearch,
+    YtOpenSearch(String),
+    YtPlay(String, Option<String>),
+    YtToggle,
+    YtNext,
+    YtPrev,
+    YtStop,
+    YtQueue(String),
+    YtSkipTo(String),
+    YtTab(MusicTab),
+    YtLyrics,
     Ocr,
     CleanTemp,
     TossWindow(isize),
@@ -264,7 +296,11 @@ pub enum Act {
     Town(Town),
     Set(Change),
     Autostart(bool),
+    /// Be the shell of Windows from the next sign-in on, or not any more.
+    Permanent(bool),
+    PermanentLater,
     /// Archives open in the built-in file manager, or in the program Windows has for them.
+    HoldPreview(bool),
     OwnZip(bool),
     /// Ends what runs in the background for nothing.
     Clean,
@@ -413,6 +449,7 @@ pub struct State {
     pub agents: Option<Vec<Agent>>,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
+    pub brightness_hint: Option<f32>,
     pub volume_until: Option<Instant>,
     pub tray: Vec<os::tray::Icon>,
 
@@ -437,6 +474,22 @@ pub struct State {
     pub lyrics: Vec<crate::jobs::LyricLine>,
     pub music_deps: Option<(bool, bool)>,
     pub music_installing: bool,
+    pub bar_music_open: bool,
+    pub yt_tab: MusicTab,
+    pub yt_results: Vec<lastwave_core::catalog::Track>,
+    pub yt_track: Option<lastwave_core::player::CurrentTrack>,
+    pub yt_cover: Option<(String, Rc<Bitmap>, Option<Color>)>,
+    pub yt_playing: bool,
+    pub yt_position_ms: u32,
+    pub yt_duration_ms: u32,
+    pub yt_pos_at: Instant,
+    pub yt_queue_uris: Vec<String>,
+    pub yt_queue: Vec<lastwave_core::catalog::Track>,
+    pub yt_lyrics: Option<lastwave_core::lyrics::Lyrics>,
+    pub yt_lyrics_uri: String,
+    pub yt_loading: bool,
+    pub yt_searching: bool,
+    pub yt_error: Option<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
 
@@ -444,6 +497,8 @@ pub struct State {
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
+    pub folder_edit: Option<String>,
+    pub folder_view: Option<String>,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -459,13 +514,41 @@ pub struct State {
     /// The main one of the screens with a bar.
     pub main: isize,
     pub autostart: bool,
+    pub permanent: Permanent,
     pub own_zip: bool,
     /// Cleaning up (`None`), or the memory that gave.
     pub freed: Option<Option<u64>>,
     pub update: crate::update::Stage,
 }
 
+/// Smooth Desktop instead of Explorer, for good.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Permanent {
+    /// Set up in Windows.
+    pub on: bool,
+    /// So it is in this session. That follows with the next sign-in.
+    pub active: bool,
+    /// Windows is asking for permission, or it is being done.
+    pub busy: bool,
+    /// The question to sign out has been put off.
+    pub later: bool,
+}
+impl Permanent {
+    /// What makes no sense without Explorer is not shown: to quit, to start with Windows, and to take its place in parts.
+    pub fn fixed(self) -> bool {
+        self.on || self.active
+    }
+    pub fn asks(self) -> bool {
+        self.on != self.active && !self.busy && !self.later
+    }
+}
+
 impl State {
+    /// The settings as they count: without Explorer there is nobody else for its work.
+    pub fn general(&self) -> smooth_core::config::General {
+        let g = self.cfg.general.clone();
+        if self.permanent.active { smooth_core::config::General { replace_taskbar: true, own_files: true, own_tasks: true, own_desktop: false, ..g } } else { g }
+    }
     /// What to call the user: the name from the settings, else the one Windows knows.
     pub fn name(&self) -> &str {
         Some(self.cfg.general.name.trim()).filter(|n| !n.is_empty()).unwrap_or(&self.user)
@@ -518,6 +601,7 @@ impl State {
             toast: None,
             code: None,
             shot: None,
+            brightness_hint: None,
             volume_until: None,
             tray: vec![],
             weather: None,
@@ -541,11 +625,29 @@ impl State {
             lyrics: vec![],
             music_deps: None,
             music_installing: false,
+            bar_music_open: false,
+            yt_tab: MusicTab::Results,
+            yt_results: vec![],
+            yt_track: None,
+            yt_cover: None,
+            yt_playing: false,
+            yt_position_ms: 0,
+            yt_duration_ms: 0,
+            yt_pos_at: Instant::now(),
+            yt_queue_uris: vec![],
+            yt_queue: vec![],
+            yt_lyrics: None,
+            yt_lyrics_uri: String::new(),
+            yt_loading: false,
+            yt_searching: false,
+            yt_error: None,
             recent: vec![],
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
+            folder_edit: None,
+            folder_view: None,
             drafts: Default::default(),
             field: None,
             results: vec![],
@@ -558,6 +660,7 @@ impl State {
             monitor: 0,
             main: 0,
             autostart: false,
+            permanent: Permanent::default(),
             own_zip: true,
             freed: None,
             update: Default::default(),
@@ -579,6 +682,15 @@ impl State {
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
+    }
+    pub fn yt_now_ms(&self) -> u32 {
+        if self.yt_playing {
+            let elapsed = self.yt_pos_at.elapsed().as_millis() as u32;
+            let pos = self.yt_position_ms.saturating_add(elapsed);
+            if self.yt_duration_ms > 0 { pos.min(self.yt_duration_ms) } else { pos }
+        } else {
+            self.yt_position_ms
+        }
     }
     /// Which of the listed clips to begin with: the one copied last. Those kept for good stand above
     /// it. In a search the best is always the first.
@@ -658,7 +770,7 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if !self.cfg.bar.yt_music_widget && self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
