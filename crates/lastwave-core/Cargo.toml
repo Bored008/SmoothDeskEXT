@@ -1,0 +1,23 @@
+[package]
+name = "lastwave-core"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.90"
+license = "GPL-3.0-only"
+repository = "https://github.com/Clash-Projects/LastWave-CLI"
+description = "The parts of lastwave every music service shares: data model, files, settings and updates (vendored for the SmoothDeskEXT music widget)"
+
+[dependencies]
+lastwave-os = { path = "../lastwave-os" }
+anyhow = "1"
+etcetera = "0.11"
+flate2 = "1"
+reqwest = { version = "0.13", features = ["json", "form", "query"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+tokio = { version = "1", features = ["full"] }
+toml = "1"
+toml_edit = "0.25"
+tracing = "0.1"
