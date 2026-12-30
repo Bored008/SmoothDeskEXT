@@ -19,6 +19,26 @@
 
 ---
 
+## 1.1 Multi-Agent Sync Protocol (OpenCode + Antigravity)
+- **Single source of truth:** `origin/main` on GitHub. Never rely on chat history or local-only edits.
+- **Auto-loaded rules:** Both OpenCode and Antigravity read this root `AGENTS.md` automatically. The user only states the task; no per-task prompt needs to be pasted.
+- **Start of every task:** run `git fetch origin`, check `git log --oneline -5 origin/main`, read the Live State block below, then work from `origin/main` or a new task branch.
+- **One agent at a time:** finish by committing and pushing (`origin/main` or task branch). For code changes, wait for CI green. Update the Live State block before handoff.
+- **Hard limits:** never push `v*` tags, create releases, bump versions, auto-install, or fetch upstream tags without explicit user confirmation. Fetch upstream with `--no-tags` only.
+- **Antigravity:** open a real git clone of `Not-RK/SmoothDeskEXT` (not a ZIP/copy), pull before work, commit and push when done.
+- **OpenCode:** use the scratch clone (`%LOCALAPPDATA%\Temp\opencode\SmoothDeskEXT`) and push to `origin`.
+- **Privacy:** never commit personal paths, usernames, SSIDs, tokens, or secrets.
+
+### Live State (both agents update after each task)
+- **Last updated:** 2026-12-30 (IST)
+- **Last agent:** OpenCode
+- **Latest release:** `v1.0.10` at `a8eac89` (CI + release green); `main` docs head `e213c69`
+- **Current task/branch:** none
+- **Next task:** decide safe upstream sync on a staging branch (see handoff notes)
+- **Do not touch:** `v1.0.10` tag; releases/tags without explicit user confirmation
+
+---
+
 ## 2. Upstream Sources & Attribution
 | Component | Source / Upstream | Role in `SmoothDeskEXT` |
 | :--- | :--- | :--- |
