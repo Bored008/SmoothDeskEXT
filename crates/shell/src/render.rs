@@ -91,6 +91,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
+        "clock" => What::Clock,
         "home-exact" => {
             (st.timer, st.timer_exact) = (None, true);
             What::Home

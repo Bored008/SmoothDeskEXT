@@ -23,6 +23,8 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    /// The clock and calendar, opened from the date and time in the status island.
+    Clock,
     Start,
     /// The quick search in the upper part of the screen.
     Find,

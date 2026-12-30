@@ -1,5 +1,6 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
+pub mod clock;
 pub mod clips;
 pub mod find;
 pub mod home;
@@ -53,6 +54,7 @@ pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
+        What::Clock => tr("Date and time").into(),
         What::Start => tr("Start").into(),
         What::Find => tr("Quick search").into(),
         What::Code => tr("Login code").into(),
@@ -88,6 +90,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW,
+        What::Clock => CLOCK | AGENDA | LISTS | EDIT | VIEW,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Find => SEARCH | ICONS | EDIT | VIEW,
         What::Code => PILL | VIEW,
@@ -160,6 +163,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
+        What::Clock => clock::size(st, ctx),
         What::Start => start::size(st, ctx),
         What::Find => find::size(st, ctx),
         What::Code => bar::CODE_SIZE,
@@ -213,6 +217,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
+        What::Clock => clock::draw(ui),
         What::Start => start::draw(ui),
         What::Find => find::draw(ui),
         What::Code => bar::code(ui),

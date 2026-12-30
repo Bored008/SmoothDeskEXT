@@ -1959,7 +1959,7 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
-            What::Weather | What::Quick(_) => Island::Status,
+            What::Clock | What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
@@ -2062,7 +2062,7 @@ impl App {
                 self.refresh_apps();
             }
             What::Clips => self.open_clips(),
-            What::Home => {
+            What::Home | What::Clock => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
             }
