@@ -37,7 +37,7 @@
 
 ## Features
 
-- **Glass Taskbar &amp; Islands:** Floating DirectComposition + Direct2D taskbar with customizable island order (`pill`, `apps`, `status`, `show-desktop`, `wallpaper`), auto-hide, and `Hide pill when idle`.
+- **Glass Taskbar &amp; Islands:** Floating DirectComposition + Direct2D taskbar with customizable island order (`pill`, `apps`, `status`, `wallpaper`), a Windows 11-style `Show desktop` strip integrated at the end of the `Status` pill (toggleable under **Settings → Bar → Islands**), auto-hide, and `Hide pill when idle`.
 - **Split Home &amp; Music Popups:**
   - **Right-side Date &amp; Time (`Status` pill):** Opens **Home** (notifications, timer, stash, to-do, calendar) anchored on the right above the Status pill, alongside Quick Settings.
   - **Left-side Music pill (`Pill`):** **Hover** shows a compact music mini-popup with quick controls (Play/Pause, Previous, Next, Seek, Shuffle when supported by the player, Lyrics, and Stop for Music Bridge). **Click** pins it open. Auto-closes when playback stops.
@@ -116,10 +116,16 @@ cargo build -p smooth-shell --profile fast
 .\target\fast\SmoothDeskEXT.exe --try
 ```
 
-If you ever want to run the full test suite (matches CI):
+If you want to run the CI test set (matches `.github/workflows/ci.yml`):
 
 ```powershell
 cargo test -p smooth-core -p smooth-motion -p smooth-shapes -p smooth-platform -p winrust-common -p smooth-shell
+```
+
+Or run the full workspace suite:
+
+```powershell
+cargo test --workspace
 ```
 
 ---
