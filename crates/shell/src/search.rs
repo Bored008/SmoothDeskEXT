@@ -107,6 +107,14 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         let (name, dir) = (at.file_name().unwrap_or(at.as_os_str()).to_string_lossy(), at.parent().map(|d| d.to_string_lossy()).unwrap_or_default());
         return vec![hit(&name, &dir, IconRef::Glyph(g::FILE), tr("File"), Act::Url(p.clone()), 58)];
     }
+    // Music widget shortcuts (`music`/`>music` open widget; `m <song>`/`>m <song>` open with search results, never auto-play).
+    let mq = q.strip_prefix('>').map(str::trim).unwrap_or(q);
+    if mq.eq_ignore_ascii_case("music") {
+        return vec![hit("Music", "YouTube Music", IconRef::Glyph(g::HEADPHONES), tr("Command"), Act::Open(What::Music), 995)];
+    }
+    if let Some(song) = mq.strip_prefix("m ").or_else(|| mq.strip_prefix("M ")).map(str::trim).filter(|s| !s.is_empty()) {
+        return vec![hit(&format!("Search: {song}"), "YouTube Music", IconRef::Glyph(g::HEADPHONES), tr("Command"), Act::YtOpenSearch(song.to_string()), 995)];
+    }
     // Drive letters (`d:`) and common user folders (`downloads`, `desktop`, ...).
     if let Some((label, path)) = smooth_platform::files::drive_or_folder(q) {
         let icon = if path.len() <= 3 { g::DISK } else { g::FOLDER };
@@ -123,14 +131,6 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     // Quick wallpaper panel shortcut (`wp` / `>wp` -> Local + Wallhaven panel, even without bar island).
     if q.eq_ignore_ascii_case("wp") || q.eq_ignore_ascii_case(">wp") {
         return vec![hit(&tr("Wallpaper"), "Local & Wallhaven", IconRef::Glyph(g::PICTURE), tr("Command"), Act::Open(What::Widget(smooth_core::config::Island::Wallpaper)), 995)];
-    }
-    // Music widget shortcuts (`music`/`>music` open widget; `m <song>`/`>m <song>` open with search results, never auto-play).
-    let mq = q.strip_prefix('>').map(str::trim).unwrap_or(q);
-    if mq.eq_ignore_ascii_case("music") {
-        return vec![hit("Music", "YouTube Music", IconRef::Glyph(g::HEADPHONES), tr("Command"), Act::Open(What::Music), 995)];
-    }
-    if let Some(song) = mq.strip_prefix("m ").or_else(|| mq.strip_prefix("M ")).map(str::trim).filter(|s| !s.is_empty()) {
-        return vec![hit(&format!("Search: {song}"), "YouTube Music", IconRef::Glyph(g::HEADPHONES), tr("Command"), Act::YtOpenSearch(song.to_string()), 995)];
     }
     let commands: [(&'static str, char, Act); 18] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
