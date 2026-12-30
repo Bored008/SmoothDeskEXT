@@ -205,6 +205,7 @@ pub struct Bar {
     pub hide_idle_pill: bool,
     pub visualizer: bool,
     pub visualizer_style: VisualizerStyle,
+    pub yt_music_widget: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
@@ -356,6 +357,7 @@ impl Default for Bar {
             hide_idle_pill: false,
             visualizer: false,
             visualizer_style: VisualizerStyle::Glow,
+            yt_music_widget: false,
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
@@ -562,5 +564,11 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn yt_music_widget_defaults_off_and_parses() {
+        assert!(!Config::default().bar.yt_music_widget);
+        let c = Config::parse("[bar]\nyt_music_widget = true\n");
+        assert!(c.bar.yt_music_widget);
     }
 }

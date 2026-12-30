@@ -1605,14 +1605,15 @@ impl App {
         if !on {
             crate::win::hotkey_wall(self.host, false);
         }
-        // Win+Shift+Y: the native hotkey when free, the keyboard hook otherwise.
-        let native_music = on && crate::win::hotkey_music(self.host, true);
-        if !on {
+        // Win+Shift+Y: the native hotkey when free, the keyboard hook otherwise (only while YT Music Widget is ON).
+        let yt_on = on && self.st.cfg.bar.yt_music_widget;
+        let native_music = yt_on && crate::win::hotkey_music(self.host, true);
+        if !yt_on {
             crate::win::hotkey_music(self.host, false);
         }
         keys::FIND.store(on && g.find_key && !native_find, Relaxed);
         keys::WALL.store(on && !native_wall, Relaxed);
-        keys::MUSIC_WIDGET.store(on && !native_music, Relaxed);
+        keys::MUSIC_WIDGET.store(yt_on && !native_music, Relaxed);
         // The permanent list handles WM_CONTEXTMENU and Space itself.
         let explorer_desk = on && g.own_desktop && !self.st.permanent.active;
         keys::DESK.store(explorer_desk && !self.game, Relaxed);
@@ -1621,7 +1622,7 @@ impl App {
             // Refresh Windows' live desktop layout while Explorer still owns the desktop.
             util::thread("win-layout", || { rust_explorer::capture_windows_layout(); });
         }
-        if snip || win_only || alt_tab || on && (win || g.media_keys || clips || g.own_files || g.own_tasks || g.own_desktop || (g.find_key && !native_find) || !native_wall || !native_music || g.settings_key != 0) {
+        if snip || win_only || alt_tab || on && (win || g.media_keys || clips || g.own_files || g.own_tasks || g.own_desktop || (g.find_key && !native_find) || !native_wall || (self.st.cfg.bar.yt_music_widget && !native_music) || g.settings_key != 0) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2528,13 +2529,43 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            ((g.own_files, g.own_tasks, g.own_desktop, g.smooth_snip, g.settings_key), g.find_key, g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            ((g.own_files, g.own_tasks, g.own_desktop, g.smooth_snip, g.settings_key), g.find_key, g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.yt_music_widget)
         };
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
         } else if was.bar.work_area_gap != now.bar.work_area_gap || was.bar.edge_gap != now.bar.edge_gap {
             self.reserve();
+        }
+        if !was.bar.yt_music_widget && now.bar.yt_music_widget {
+            self.ensure_yt();
+            jobs::music_stop_quiet();
+            self.st.track = None;
+            self.st.cover = None;
+            self.st.lyrics.clear();
+            self.st.lyrics_key.clear();
+            self.dirty |= topic::MEDIA | topic::PILL | topic::VIEW;
+        } else if was.bar.yt_music_widget && !now.bar.yt_music_widget {
+            if let Some(yt) = self.yt.take() {
+                yt.shutdown();
+            }
+            self.st.yt_results.clear();
+            self.st.yt_track = None;
+            self.st.yt_cover = None;
+            self.st.yt_playing = false;
+            self.st.yt_position_ms = 0;
+            self.st.yt_duration_ms = 0;
+            self.st.yt_queue_uris.clear();
+            self.st.yt_queue.clear();
+            self.st.yt_lyrics = None;
+            self.st.yt_lyrics_uri.clear();
+            self.st.yt_loading = false;
+            self.st.yt_searching = false;
+            self.st.yt_error = None;
+            if self.panel() == Some(&What::Music) {
+                self.close(false);
+            }
+            self.dirty |= topic::MEDIA | topic::PILL | topic::VIEW;
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();

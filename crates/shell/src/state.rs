@@ -269,6 +269,7 @@ pub enum Act {
     MusicStop,
     MusicCheck,
     MusicInstall,
+    BarMusicExpand,
     YtSearch,
     YtOpenSearch(String),
     YtPlay(String, Option<String>),
@@ -473,6 +474,7 @@ pub struct State {
     pub lyrics: Vec<crate::jobs::LyricLine>,
     pub music_deps: Option<(bool, bool)>,
     pub music_installing: bool,
+    pub bar_music_open: bool,
     pub yt_tab: MusicTab,
     pub yt_results: Vec<lastwave_core::catalog::Track>,
     pub yt_track: Option<lastwave_core::player::CurrentTrack>,
@@ -623,6 +625,7 @@ impl State {
             lyrics: vec![],
             music_deps: None,
             music_installing: false,
+            bar_music_open: false,
             yt_tab: MusicTab::Results,
             yt_results: vec![],
             yt_track: None,
@@ -767,7 +770,7 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if !self.cfg.bar.yt_music_widget && self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())

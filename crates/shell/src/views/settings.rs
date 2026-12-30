@@ -145,6 +145,11 @@ impl List<'_, '_, '_> {
             self.ui.toggle(r, CTL_PAD, ROW_RADIUS, on, title, act);
         }
     }
+    fn disabled_switch(&mut self, title: &str, sub: &str) {
+        if let Some(r) = self.card(title, sub, 44.0) {
+            self.ui.disabled_toggle(r, CTL_PAD);
+        }
+    }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
         self.choose(title, sub, &items.iter().map(|(l, on, f)| (l.to_string(), *on, Act::Set(f.clone()))).collect::<Vec<_>>());
     }
@@ -361,9 +366,35 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.order.contains(&Island::Pill) {
                 l.toggle("Hide pill when idle", "Shows the pill only for music, timers, alerts or screenshots", cfg.bar.hide_idle_pill, |c| c.bar.hide_idle_pill ^= true);
             }
-            l.toggle("Music visualizer", "Shows around the taskbar only while music is playing", cfg.bar.visualizer, |c| c.bar.visualizer ^= true);
-            if cfg.bar.visualizer {
-                l.pick("Visualizer style", "Pick how the bar reacts to live audio", picks!(cfg.bar.visualizer_style, bar.visualizer_style; "Glow" => VisualizerStyle::Glow, "Bars" => VisualizerStyle::Bars, "Wave" => VisualizerStyle::Wave, "Border" => VisualizerStyle::Border));
+            l.section("Music");
+            l.button(
+                "Music",
+                if st.bar_music_open { "Hide YT Music widget, visualizer, and tools" } else { "YT Music widget, visualizer, and tools" },
+                if st.bar_music_open { "Collapse" } else { "Expand" },
+                Act::BarMusicExpand,
+            );
+            if st.bar_music_open {
+                l.toggle(
+                    "YT Music Widget",
+                    "Native YouTube Music player (Win+Shift+Y); hides old Home/pill music UI",
+                    cfg.bar.yt_music_widget,
+                    |c| c.bar.yt_music_widget ^= true,
+                );
+                l.toggle("Music visualizer", "Shows around the taskbar only while music is playing", cfg.bar.visualizer, |c| c.bar.visualizer ^= true);
+                if cfg.bar.visualizer {
+                    l.pick("Visualizer style", "Pick how the bar reacts to live audio", picks!(cfg.bar.visualizer_style, bar.visualizer_style; "Glow" => VisualizerStyle::Glow, "Bars" => VisualizerStyle::Bars, "Wave" => VisualizerStyle::Wave, "Border" => VisualizerStyle::Border));
+                }
+                let status_sub = match st.music_deps {
+                    Some((true, true)) => "yt-dlp: Installed  •  mpv: Installed (Ready)".to_string(),
+                    Some((yt, mpv)) => format!("yt-dlp: {}  •  mpv: {}", if yt { "Installed" } else { "Missing" }, if mpv { "Installed" } else { "Missing" }),
+                    None => "Click Recheck to verify yt-dlp & mpv on this PC".to_string(),
+                };
+                l.button("Required tools", &status_sub, "Recheck", Act::MusicCheck);
+                if st.music_installing {
+                    l.note("Installing missing tools via winget in the background...");
+                } else if matches!(st.music_deps, Some((false, _) | (_, false))) {
+                    l.button("One-click setup", "Download & install missing tools via winget", "Install", Act::MusicInstall);
+                }
             }
             l.section(tr("Island order"));
             for (index, &island) in cfg.bar.order.iter().enumerate() {
@@ -405,7 +436,11 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Home => {
             l.section(tr("What the pill opens"));
-            l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
+            if cfg.bar.yt_music_widget {
+                l.disabled_switch(tr("Music"), "Managed by YT Music Widget under Bar");
+            } else {
+                l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
+            }
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
@@ -491,6 +526,7 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + B", tr("Apps in the background")),
                 ("Win + V", tr("What you copied")),
                 ("Win + Ctrl + V", tr("Sound")),
+                ("Win + Shift + Y", "YouTube Music widget"),
                 ("Alt + Tab", tr("Switch windows")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
                 ("Esc", tr("Close")),

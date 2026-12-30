@@ -80,7 +80,7 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
-                if w == What::Settings(Page::Home) && self.st.music_deps.is_none() {
+                if matches!(w, What::Settings(Page::Home | Page::Bar)) && self.st.music_deps.is_none() {
                     crate::jobs::check_music_deps(&self.link);
                 }
                 let from = matches!(w, What::Windows(_)).then_some(at.from);
@@ -479,6 +479,13 @@ impl App {
             Act::MusicStop => crate::jobs::music_cmd(&self.link, "stop"),
             Act::MusicCheck => crate::jobs::check_music_deps(&self.link),
             Act::MusicInstall => crate::jobs::install_music_deps(&self.link),
+            Act::BarMusicExpand => {
+                self.st.bar_music_open ^= true;
+                if self.st.bar_music_open && self.st.music_deps.is_none() {
+                    crate::jobs::check_music_deps(&self.link);
+                }
+                self.dirty |= topic::VIEW;
+            }
             Act::YtSearch => self.yt_search(self.st.draft(Field::Music).to_string()),
             Act::YtOpenSearch(q) => {
                 self.open(What::Music, None, None);

@@ -497,7 +497,7 @@ impl Overlay {
         }
 
         // Update taskbar audio visualizer (only shown when enabled and music is actively playing).
-        let viz_on = st.cfg.bar.visualizer && st.track.as_ref().is_some_and(|t| t.playing) && !self.kept_off && self.side.shows(Island::Apps);
+        let viz_on = !st.cfg.bar.yt_music_widget && st.cfg.bar.visualizer && st.track.as_ref().is_some_and(|t| t.playing) && !self.kept_off && self.side.shows(Island::Apps);
         if viz_on {
             let mode = match st.cfg.bar.visualizer_style {
                 VisualizerStyle::Glow => 0,

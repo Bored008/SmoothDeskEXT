@@ -284,6 +284,11 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.draw_toggle(r, pad, on);
         self.spot(r, label, radius, act).role = Role::Toggle(on);
     }
+    pub fn disabled_toggle(&self, r: Rect, pad: f32) {
+        let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
+        self.p.fill(t, 12.0, self.c.track.alpha(0.55));
+        self.p.circle(t.x + 12.0, t.cy(), 8.5, self.c.dim.alpha(0.45));
+    }
     fn draw_toggle(&self, r: Rect, pad: f32, on: bool) {
         let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
         self.p.fill(t, 12.0, if on { self.c.accent } else { self.c.track });
