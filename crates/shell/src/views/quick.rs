@@ -12,7 +12,7 @@ const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
 
 fn tray(st: &State) -> Vec<usize> {
-    st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
+    st.tray.iter().enumerate().filter(|(_, i)| i.available() || st.cfg.bar.all_tray_icons && i.image.is_some() && !i.of_windows()).map(|(i, _)| i).collect()
 }
 
 /// Those that are not on the bar already.
@@ -59,9 +59,9 @@ fn brightness_never_controls_a_different_screen() {
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
-            let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
+            let sliders = if brightness(st, ctx).is_some() { 96.0 } else { 120.0 };
             let n = background(st, ctx).len().div_ceil(TRAY_COLS) as f32;
-            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if !tray(st).is_empty() { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
+            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders + 2.0 * 66.0 + 8.0 + 12.0 + if !tray(st).is_empty() { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
@@ -196,8 +196,11 @@ fn main(ui: &mut Ui, mut a: Rect) {
     a.cut_top(12.0);
     if let Some(s) = brightness(st, ui.ctx) {
         ui.slider(a.cut_top(38.0), s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
-        a.cut_top(10.0);
+    } else {
+        wide(ui, a.cut_top(62.0), g::SUN, tr("Brightness"), tr("Open display settings"), false,
+            Act::Url("ms-settings:display".into()), None);
     }
+    a.cut_top(10.0);
     let mut volume = a.cut_top(38.0);
     let button = volume.cut_right(38.0);
     volume.cut_right(6.0);

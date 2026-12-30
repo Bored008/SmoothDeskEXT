@@ -332,9 +332,18 @@ impl App {
     }
 
     pub fn on_search_changed(&self) {
+        if let Some(hwnd) = self.win.handle.hwnd() {
+            // Let the edit paint its text and caret before filtering the table.
+            if unsafe { SetTimer(hwnd, super::SEARCH_TIMER, 32, None) } != 0 { return; }
+        }
+        self.apply_search();
+    }
+
+    pub fn apply_search(&self) {
         let t = self.search.text();
         {
             let mut ui = self.ui.borrow_mut();
+            if ui.search == t { return; }
             ui.search = t;
             ui.scroll = 0.0;
             ui.hold = None;

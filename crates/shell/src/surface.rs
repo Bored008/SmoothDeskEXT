@@ -98,15 +98,6 @@ impl Body {
         let from = (((self.scroll - tile * 0.5) / tile).floor() as i32).clamp(0, last);
         let to = (((self.scroll + self.area.h + tile * 0.5) / tile).floor() as i32).clamp(0, last);
         let kids = self.scroller.Children()?;
-        self.strips.retain(|i, l| {
-            // The glide lags behind a key held down: what it still shows has to stay.
-            let slack = if again { 0 } else { 4 };
-            let keep = (from - slack..=to + slack).contains(i);
-            if !keep {
-                let _ = kids.Remove(&l.visual);
-            }
-            keep
-        });
         for i in from..=to {
             if self.strips.contains_key(&i) && !again {
                 continue;
@@ -121,7 +112,7 @@ impl Body {
             l.paint(self.area.w, h, k, |p| {
                 p.inner(rect(0.0, -y, self.area.w, self.total), |p| {
                     let mut ui = Ui::new(p, cx.st, cx.ctx);
-                    views::body(&mut ui, w);
+                    views::body_in_view(&mut ui, w, self.scroll, self.scroll + self.area.h);
                     *out = ui.out;
                 })
             })?;
@@ -134,6 +125,15 @@ impl Body {
                 kids.InsertAtBottom(&l.visual)?;
             }
         }
+        self.strips.retain(|i, l| {
+            // The glide lags behind a key held down: what it still shows has to stay.
+            let slack = if again { 1 } else { 4 };
+            let keep = (from - slack..=to + slack).contains(i);
+            if !keep {
+                let _ = kids.Remove(&l.visual);
+            }
+            keep
+        });
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
@@ -196,8 +196,9 @@ impl Body {
             return Ok(());
         }
         self.scroll = to;
-        self.paint(cx, w, false)?;
-        glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
+        let settings = matches!(w, What::Settings(_));
+        self.paint(cx, w, settings)?;
+        glide(&self.scroller, 0.0, -(to * cx.scale).round(), if settings { None } else { spring })?;
         // Show for a moment where we are.
         self.mark(cx.scale, spring)?;
         let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
@@ -210,7 +211,7 @@ impl Body {
     /// Begin where the page before this one had got to.
     fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
         self.scroll = at.clamp(0.0, self.limit());
-        self.paint(cx, w, false)?;
+        self.paint(cx, w, matches!(w, What::Settings(_)))?;
         glide(&self.scroller, 0.0, -(self.scroll * cx.scale).round(), None)?;
         self.mark(cx.scale, None)
     }
@@ -332,24 +333,29 @@ impl Page {
         match self.out.body {
             Some((area, total)) => {
                 if swap || self.body.as_ref().is_none_or(|b| b.area != area || b.total != total) {
-                    let was = self.body.take();
+                    // Keep the previous pixels attached until every visible strip is ready.
                     let mut b = Body::new(cx, &self.root, area, total)?;
-                    if swap {
-                        b.scroll = 0.0;
-                        fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
-                        if let Some(old) = was {
-                            self.retire(cx, old)?;
+                    if !swap {
+                        if let Some(old) = &self.body {
+                            b.scroll = old.scroll.clamp(0.0, b.limit());
+                            glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
                         }
-                    } else if let Some(old) = was {
-                        self.drop_part(&old.clip);
-                        b.scroll = old.scroll.clamp(0.0, b.limit());
-                        glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
                     }
-                    // It must be in its place before it is seen for the first time.
                     b.mark(k, None)?;
-                    self.body = Some(b);
+                    if let Err(e) = b.paint(cx, w, true) {
+                        self.drop_part(&b.clip);
+                        return Err(e);
+                    }
+                    if swap {
+                        fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                    }
+                    if let Some(old) = self.body.replace(b) {
+                        if swap { self.retire(cx, old)?; }
+                        else { self.drop_part(&old.clip); }
+                    }
+                } else {
+                    self.body.as_mut().unwrap().paint(cx, w, true)?;
                 }
-                self.body.as_mut().unwrap().paint(cx, w, true)?;
             }
             None => {
                 if let Some(b) = self.body.take() {
@@ -822,6 +828,10 @@ impl Surface {
         let (cast, size) = views::shadow(what, cx.ctx);
         glass.cast(cast, size);
         glass.style(style, &cx.st.pal, Duration::ZERO)?;
+        // Hide the overlapping shadow before the first composition commit.
+        if style.limited_host && !matches!(what, What::Island(_)) {
+            glass.panel_rim(false);
+        }
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, figures: None, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
@@ -868,7 +878,7 @@ impl Surface {
             if !into.is_zero() {
                 let (ax, ay) = self.glass.anchor();
                 for v in [&next.root, &next.above] {
-                    fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
+                    fade(v, Some(0.0), 1.0, into, Duration::ZERO)?;
                     // It opens up together with the glass.
                     v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
                     zoom(v, Some(0.95), 1.0, into * 3)?;
@@ -889,6 +899,17 @@ impl Surface {
         self.glass.move_to(self.shape(cx, r), spring)
     }
     /// Colours or sizes changed: start over. Other colours of the glass, as between light and dark, fade over.
+    pub fn retint(&mut self, cx: &Cx) -> Result<()> {
+        let duration = if cx.st.look.animations { Duration::from_millis(70) } else { Duration::ZERO };
+        self.glass.retint(&cx.st.pal, duration)?;
+        if self.what == What::Settings(crate::state::Page::Look) {
+            if let Some(body) = &mut self.page.body {
+                body.paint(cx, &self.what, true)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         let (cast, size) = views::shadow(&self.what, cx.ctx);
         self.glass.cast(cast, size);

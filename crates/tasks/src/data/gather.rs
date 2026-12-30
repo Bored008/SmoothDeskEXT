@@ -51,7 +51,12 @@ pub fn gather(src: &Mutex<Sources>) -> Gathered {
     // Use kernel processor counters instead of sysinfo's per-process GetSystemTimes (#2298). Right after the times of the
     // processes: what sysinfo does for new ones takes a while.
     let cpu = s.cpu.read(&usage);
+    let first = s.usage.is_empty();
     s.read_processes(usage);
+    // Publish processes and RAM before probing devices, users and network adapters.
+    if first {
+        return Gathered { dt, real, cpu, sample: Default::default(), slow: Default::default() };
+    }
     let sample = s.perf.as_mut().map(|p| p.sample()).unwrap_or_default();
     s.read_nets(sample.net.is_none());
     let slow = s.slow.read(dt, &s.sys, &sample.disks);

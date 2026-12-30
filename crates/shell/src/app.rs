@@ -21,7 +21,7 @@ use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, keys, media, net, notify, power, shell, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -32,6 +32,12 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DragTarget {
+    Window(isize),
+    Desktop(isize),
+}
 
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +54,9 @@ pub enum Tick {
     Tip,
     /// The pointer left a preview.
     Unhover,
+    Snip,
+    DragStrip,
+    DragActivate,
     /// Nothing has come of what was started.
     Passing,
     /// Put what was chosen where the user was writing.
@@ -186,6 +195,7 @@ pub struct App {
     pub pointer: Option<(isize, f32, f32)>,
     /// Where the last event had it, on the desktop.
     pub last: (i32, i32),
+    pub(crate) drag_target: Option<DragTarget>,
     /// Cursor position when the switcher opened; hover selection waits until it moves.
     pub switch_cursor: Option<(i32, i32)>,
     /// Parts of a wheel step not used yet.
@@ -278,11 +288,14 @@ impl App {
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
         if !run.trial && !run.hands_off {
-            crate::install::hurry_autostart();
+            if !shell::active() {
+                crate::install::hurry_autostart();
+            }
             keys::HOST.store(host, Relaxed);
             crate::install::keys_run();
         }
         st.autostart = crate::install::autostart();
+        st.permanent = Permanent { on: crate::permanent::chosen(), active: shell::active(), ..Default::default() };
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
@@ -315,6 +328,7 @@ impl App {
             top_at: None,
             pointer: None,
             last: (0, 0),
+            drag_target: None,
             switch_cursor: None,
             key_used: false,
             turned: 0,
@@ -368,16 +382,22 @@ impl App {
         // take_over reserves space after asking Explorer to hide its bar. Reserving it
         // in build would queue a strip helper per screen ahead of that request.
         a.take_over();
+        win::ready(host);
+        if shell::active() {
+            shell::hotkeys(a.link.post(Msg::Key));
+        }
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
+        os::wallpaper::watch(a.link.post(|()| Msg::OtherWallpaper));
         a.refresh_apps();
         a.wallpaper();
         a.power();
         let now = Instant::now();
         // Starting takes more memory than running.
         a.after(Tick::Trim, 30_000);
+        a.after(Tick::DragStrip, 200);
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
@@ -424,7 +444,14 @@ impl App {
                 let due = next.is_some_and(|t| t <= Instant::now());
                 if !due {
                     let ms = next.map_or(60_000, |t| t.saturating_duration_since(Instant::now()).as_millis().min(60_000) as u32 + 1);
-                    SetTimer(Some(util::hwnd(self.host)), 1, ms, None);
+                    // WM_TIMER rounds short deadlines up. During a live glass spring
+                    // pace its HWND with DWM, still entering GetMessage for composition.
+                    if self.screens.iter().any(|s| s.frost_moving)
+                        && windows::Win32::Graphics::Dwm::DwmFlush().is_ok() {
+                        win::nudge(self.host);
+                    } else {
+                        SetTimer(Some(util::hwnd(self.host)), 1, ms, None);
+                    }
                     if !GetMessageW(&mut m, None, 0, 0).as_bool() {
                         self.quit = true;
                     }
@@ -532,6 +559,8 @@ impl App {
                     250
                 } else if widget.is_some() {
                     1000
+                } else if util::idle_seconds() > 45 {
+                    4000
                 } else {
                     2000
                 },
@@ -592,7 +621,7 @@ impl App {
                 let open = self.top_shown().is_some();
                 // Now and then also when nobody looks, so that a panel never opens empty. The load of a
                 // program needs two looks.
-                let old = self.top_at.is_none_or(|t| t.elapsed() > Duration::from_secs(30)) || self.st.top.iter().all(|p| p.cpu == 0.0);
+                let old = self.top_at.is_none_or(|t| t.elapsed() > Duration::from_secs(30)) || self.st.cpu.len() < 2;
                 if open || old {
                     self.top_at = Some(Instant::now());
                 }
@@ -603,6 +632,7 @@ impl App {
                 let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
                 let disk_bar = bar && self.st.cfg.bar.order.contains(&Island::Disk);
                 let ask = StatsAsk {
+                    network: widget == Some(Island::Network) || bar && self.st.cfg.bar.order.contains(&Island::Network),
                     disks: widget == Some(Island::Disk) || disk_bar,
                     disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
                     top: open || old,
@@ -645,12 +675,37 @@ impl App {
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
+            Tick::Snip => crate::snip::start(self),
+            Tick::DragStrip => {
+                let held = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(1) < 0 };
+                let pt = if held { self.pointer() } else { (0,0) };
+                for screen in &mut self.screens {
+                    let (l,t,r,b) = screen.area(&self.st);
+                    screen.drag_strip(&self.st, held && !self.game && (l..r).contains(&pt.0) && (t..b).contains(&pt.1));
+                }
+                let idle = !self.visible || self.game || util::idle_seconds() > 15;
+                self.after(Tick::DragStrip, if held { 75 } else if idle { 480 } else { 230 });
+            }
+            Tick::DragActivate => {
+                match self.drag_target {
+                    Some(DragTarget::Window(window)) => wins::activate(window),
+                    Some(DragTarget::Desktop(monitor)) => {
+                        self.close(false);
+                        self.windows();
+                        for w in self.st.wins.iter().filter(|w| w.monitor == monitor && !w.minimized) {
+                            wins::minimize(w.hwnd);
+                        }
+                    }
+                    None => {}
+                }
+            }
             Tick::Unhover => {
                 if self.soft {
                     self.close(false);
                 }
             }
             Tick::Reveal => {
+                if self.game { return; }
                 if let Some(s) = self.screens.iter().filter(|_| !self.off()).find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);
                     self.look_around();
@@ -742,8 +797,16 @@ impl App {
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
+                    // Preview thumbnails are backed by the stash on disk. Keep the current shot only.
+                    let active = self.st.shot.and_then(|s| self.st.stash.get(s.id)?.face());
+                    self.st.icons.borrow_mut().retain(|key, _| {
+                        key.strip_prefix("preview:").is_none_or(|path| Some(path) == active)
+                    });
                     for b in self.st.icons.borrow().values().flatten().chain(self.walls.values()).chain(&self.st.wallpaper) {
                         b.pack();
+                    }
+                    for wall in self.walls.values().chain(&self.st.wallpaper) {
+                        wall.release_upload();
                     }
                     self.gfx.trim();
                     util::give_back();
@@ -773,6 +836,8 @@ impl App {
                     self.tray_foreground(false);
                     return;
                 }
+                // Leave Start and Settings visible and let the clipping UI take focus.
+                if !on && wins::screenshot_in_progress() { return; }
                 // The first click on an icon may bring its program forward; the second one still needs the icon.
                 if !on && self.tray_click.is_some() {
                     return;
@@ -787,9 +852,11 @@ impl App {
                     return;
                 }
                 // What is in the middle of the screen is a window of its own, and stays next to the others.
-                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(|p| in_the_middle(p) && *p != What::Find) {
+                // Screenshot/snipping overlays take focus transiently so the user can capture Start and menus.
+                let shooting = wins::screenshot_in_progress();
+                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(|p| in_the_middle(p) && *p != What::Find) && !shooting {
                     self.close(false);
-                } else if !on {
+                } else if !on && !shooting {
                     if here(&self.shown.menu) {
                         self.close_menu();
                     }
@@ -861,6 +928,7 @@ impl App {
                 self.save();
             }
             Ev::Call(Call::Quit) => self.quit(),
+            Ev::Drive(letter) => self.say(tr("A drive is ready"), &format!("{letter}:\\")),
             Ev::Above(k) => {
                 if matches!(k, keys::Key::Switch(_)) {
                     keys::SWITCHING.store(true, Relaxed);
@@ -1061,6 +1129,11 @@ impl App {
             }
             Msg::Screens(v) => {
                 if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
+                    if let Some(s) = v.iter().find(|s| st.screens.iter().any(|old| old.monitor == s.monitor && (old.level - s.level).abs() >= 0.009)) {
+                        st.brightness_hint = Some(s.level);
+                        st.volume_until = Some(Instant::now() + Duration::from_millis(1500));
+                        self.dirty |= topic::PILL;
+                    }
                     st.screens = v;
                     self.dirty |= topic::SOUND;
                 }
@@ -1114,6 +1187,7 @@ impl App {
                 self.after(Tick::Swap, 0);
             }
             Msg::Swapped(Ok(())) => self.quit(),
+            Msg::Permanent(done) => self.permanent_done(done),
             Msg::Swapped(Err(e)) => {
                 st.update = Stage::Failed(e);
                 self.dirty |= topic::VIEW;
@@ -1264,6 +1338,7 @@ impl App {
                 }
                 self.dirty |= topic::WALL;
             }
+            Msg::OtherWallpaper => self.wallpaper(),
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
@@ -1474,6 +1549,10 @@ impl App {
                 // Nothing to show, so nobody should have to do without the real one.
                 keys::stop();
                 tray::stop();
+                if shell::active() {
+                    // There is no other one here. Whoever started us sees to it that Explorer comes back.
+                    std::process::exit(crate::guard::PANIC as i32);
+                }
                 taskbar::give_back(Duration::ZERO);
             }
         }
@@ -1490,11 +1569,14 @@ impl App {
         }
     }
     fn take_keys(&self) {
-        let g = &self.st.cfg.general;
+        let g = &self.st.general();
         let on = !self.run.trial && !self.game;
-        // What the Windows key opens belongs to the bar. Without ours it is the key of the Windows taskbar.
-        let win = g.win_key && !self.off();
+        // Start can stay enabled while Explorer owns the taskbar.
+        let win = g.win_key;
         let win_only = !self.run.trial && self.game && win;
+        let snip = on && g.smooth_snip.unwrap_or(self.st.permanent.active);
+        keys::SETTINGS_KEY.store(if on { g.settings_key as u32 } else { 0 }, Relaxed);
+        keys::SMOOTH_SNIP.store(snip, Relaxed);
         keys::WIN_ONLY.store(win_only, Relaxed);
         keys::WIN.store(on && win, Relaxed);
         let alt_tab = !self.run.trial && g.alt_tab;
@@ -1517,11 +1599,15 @@ impl App {
         }
         keys::FIND.store(on && g.find_key && !native_find, Relaxed);
         keys::WALL.store(on && !native_wall, Relaxed);
-        keys::DESK.store(on && g.own_desktop && !self.game, Relaxed);
-        if on && g.own_desktop {
+        // The permanent list handles WM_CONTEXTMENU and Space itself.
+        let explorer_desk = on && g.own_desktop && !self.st.permanent.active;
+        keys::DESK.store(explorer_desk && !self.game, Relaxed);
+        if explorer_desk {
             crate::parts::desktop_soon();
+            // Refresh Windows' live desktop layout while Explorer still owns the desktop.
+            util::thread("win-layout", || { rust_explorer::capture_windows_layout(); });
         }
-        if win_only || alt_tab || on && (win || g.media_keys || clips || g.own_files || g.own_tasks || g.own_desktop || (g.find_key && !native_find) || !native_wall) {
+        if snip || win_only || alt_tab || on && (win || g.media_keys || clips || g.own_files || g.own_tasks || g.own_desktop || (g.find_key && !native_find) || !native_wall || g.settings_key != 0) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1530,8 +1616,14 @@ impl App {
     /// Hide the taskbar, take the keys: whatever the settings say.
     pub fn take_over(&mut self) {
         self.take_keys();
-        let g = &self.st.cfg.general;
+        let g = &self.st.general();
         let on = !self.run.trial;
+        if self.st.permanent.active {
+            // Everything else is ours already, and there is no Explorer to ask.
+            crate::instead::wish(self.host, true);
+            tray::start(self.link.post(Msg::Tray));
+            return self.reserve();
+        }
         if on {
             crate::instead::wish(self.host, g.own_tasks);
         }
@@ -1555,13 +1647,13 @@ impl App {
     }
     /// The taskbar of Windows is wanted, not ours. Everything that does not need a bar works as before.
     pub fn off(&self) -> bool {
-        !self.st.cfg.general.replace_taskbar && !self.run.trial
+        !self.st.general().replace_taskbar && !self.run.trial
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
         wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && self.st.general().replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -1694,11 +1786,19 @@ impl App {
             let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
             wins::fullscreen(front).is_some() && known || wins::game_running()
         };
-        let front_is_shell_overlay = self.game && !front_is_game && wins::shell_overlay(front);
-        let game = step_aside_game(self.st.cfg.games.step_aside, self.game, !covered.is_empty(), front_is_game, front_is_shell_overlay);
+        let front_is_shell_overlay = (self.game && !front_is_game && wins::shell_overlay(front)) || wins::screenshot_in_progress();
+        let game = if wins::screenshot_in_progress() {
+            self.game
+        } else {
+            step_aside_game(self.st.cfg.games.step_aside, self.game, !covered.is_empty(), front_is_game, front_is_shell_overlay)
+        };
         if game != self.game {
             self.game = game;
             if game {
+                self.cancel(Tick::Reveal);
+                self.revealed = None;
+                self.cancel(Tick::DragActivate);
+                self.drag_target = None;
                 self.close(false);
                 self.take_keys();
             } else {
@@ -1721,7 +1821,7 @@ impl App {
         }
         self.covered = covered;
         // The settings stay open next to other windows, but not on top of a video.
-        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
+        if !wins::screenshot_in_progress() && self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
         }
         self.aside();
@@ -1740,19 +1840,22 @@ impl App {
                 self.after(Tick::Look, 400);
             }
             let s = &self.screens[n];
-            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what));
+            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| {
+                in_the_middle(&p.what) || self.off() && p.what == What::Start
+            });
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let guarded = self.game && full;
             let side = Side::of(Scene {
                 away,
-                revealed: self.revealed == Some(id),
+                revealed: !full && self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
-                news: pointed || shot || self.news(full),
+                news: !guarded && (pointed || shot || self.news(full)),
             });
             if s.side != side {
                 let from = self.along(&self.screens[n]);
@@ -1932,6 +2035,8 @@ impl App {
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
+                self.st.folder_edit = None;
+                self.st.folder_view = None;
                 if self.st.cfg.search.files {
                     smooth_platform::files::warm();
                 }
@@ -2355,6 +2460,20 @@ impl App {
 
     // Settings and files.
 
+    pub(crate) fn set_tint(&mut self, tint: f32) {
+        let tint = tint.clamp(0.3, 0.95);
+        if (self.st.cfg.look.tint - tint).abs() < 0.0001 { return; }
+        self.st.cfg.look.tint = tint;
+        self.st.pal = Palette::new(self.st.pal.dark, self.st.pal.accent, tint);
+        self.unsaved.config = true;
+        self.after(Tick::Save, 400);
+        let mut refresh = false;
+        for screen in &mut self.screens {
+            refresh |= screen.retint(&self.st, self.motion).is_err();
+        }
+        if refresh { self.after(Tick::Restyle, 25); }
+    }
+
     /// Change the settings and do whatever follows from the change.
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {
         let was = self.st.cfg.clone();
@@ -2391,11 +2510,13 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            ((g.own_files, g.own_tasks, g.own_desktop), g.find_key, g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            ((g.own_files, g.own_tasks, g.own_desktop, g.smooth_snip, g.settings_key), g.find_key, g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
         };
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+        } else if was.bar.work_area_gap != now.bar.work_area_gap || was.bar.edge_gap != now.bar.edge_gap {
+            self.reserve();
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
@@ -2477,7 +2598,7 @@ impl App {
         keys::stop();
         tray::stop();
         self.screens.clear();
-        if !self.run.trial {
+        if !self.run.trial && !self.st.permanent.active {
             crate::parts::give_folders();
             taskbar::give_back(Duration::from_secs(2));
         }

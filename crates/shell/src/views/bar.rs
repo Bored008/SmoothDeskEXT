@@ -220,7 +220,13 @@ fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
 
 /// The pinned icons, and how many of them have room on the bar.
 fn room_for_tray(st: &State, ctx: Ctx) -> (Vec<usize>, usize) {
-    let pins: Vec<_> = pinned_tray(st).collect();
+    let mut pins: Vec<_> = pinned_tray(st).collect();
+    if st.cfg.bar.all_tray_icons {
+        let pinned = pins.clone();
+        pins.extend(st.tray.iter().enumerate().filter_map(|(i, icon)| {
+            (icon.image.is_some() && !icon.of_windows() && !pinned.contains(&i)).then_some(i)
+        }));
+    }
     let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
     let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
     (pins, visible)
@@ -248,7 +254,8 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(36.0, |ui, r| {
             let q = r.center(36.0, 32.0);
             ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
+            let s = ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
+            s.alt = Act::Open(What::Menu(Menu::Bar));
         });
     }
     f.gap(5.0);
@@ -435,14 +442,18 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
     f.gap(5.0);
-    f.add(SLOT, |ui, r| {
-        let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
-        let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
-        s.alt = Act::Open(What::Menu(Menu::Power));
-        s.glow = None;
-        s.pic = Some(START.into());
-    });
+    let start = |f: &mut Flow| {
+        f.add(SLOT, |ui, r| {
+            let a = r.center(36.0, 32.0);
+            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
+            let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
+            s.alt = Act::Open(What::Menu(Menu::Power));
+            s.glow = None;
+            s.pic = Some(START.into());
+        });
+    };
+    let show_start = st.permanent.active || st.cfg.general.win_key;
+    if show_start && st.cfg.bar.start_on_left { start(f); }
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
@@ -487,9 +498,11 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            let s = ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            s.alt = Act::Open(What::Menu(Menu::Bar));
         });
     }
+    if show_start && !st.cfg.bar.start_on_left { start(f); }
     f.gap(5.0);
 }
 
@@ -534,7 +547,7 @@ fn pill(f: &mut Flow, st: &State) {
     match st.pill() {
         Pill::Idle => {
             f.gap(18.0);
-            f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
+            f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy() + 1.0, 3.5, c.accent));
             f.gap(9.0);
             f.text(&greeting(st), 13.5, 600, c.text);
             f.gap(20.0);
@@ -682,11 +695,18 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(18.0);
         }
         Pill::Volume => {
-            let v = if st.sound.muted { 0.0 } else { st.sound.volume };
+            let v = st.brightness_hint.unwrap_or(if st.sound.muted { 0.0 } else { st.sound.volume });
             f.gap(16.0);
-            f.icon(volume_glyph(st), 16.0, c.text);
+            f.icon(if st.brightness_hint.is_some() { g::SUN } else { volume_glyph(st) }, 16.0, c.text);
             f.gap(12.0);
             f.add(130.0, |ui, r| {
+                if st.brightness_hint.is_none() {
+                    let hit = r.center(r.w, 26.0);
+                    let spot = ui.spot(hit, tr("Volume"), 8.0, Act::Slide(Slide::Volume));
+                    spot.glow = None;
+                    spot.role = Role::Slider;
+                    spot.value = v;
+                }
                 let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
                 ui.p.fill(b, 3.0, c.track);
                 ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);

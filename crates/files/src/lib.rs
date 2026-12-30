@@ -107,6 +107,7 @@ mod desk;
 
 /// The desktop of Windows with our menu.
 mod ondesk;
+pub use ondesk::capture_windows_layout;
 
 /// The file manager in a process of its own, until its last window closes.
 pub fn run() {
@@ -161,7 +162,8 @@ pub fn run() {
         let cls = w("RustExplorer");
         if desktop {
             // a Progman window of ours up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
-            winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
+            // (in permanent mode there is none to wait for)
+            if !winrust_common::permanent::active() { winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45)); }
         }
         // desktop without a wallpaper file shows black, not window white
         // desktop: COLOR_BACKGROUND, the user's solid colour when there is no picture, never black (#108, #111)

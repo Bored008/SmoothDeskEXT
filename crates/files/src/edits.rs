@@ -91,6 +91,13 @@ pub(super) unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: 
             return 0; // WM_CHAR swallowed so there is no beep
         }
         if m == WM_CHAR && wp == CTRL_BACKSPACE { delete_word(h); return 0; }
-        CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp)
+        let result = CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp);
+        if m == WM_KILLFOCUS { crate::finding::end_filter(); }
+        if ui::asking() && (matches!(m, WM_CHAR | WM_PASTE | WM_CUT) || m == WM_KEYDOWN && wp == 46) {
+            let mut buf = vec![0u16; GetWindowTextLengthW(h) as usize + 1];
+            let n = GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32);
+            crate::finding::filter_here(GetAncestor(h, GA_ROOT), &String::from_utf16_lossy(&buf[..n as usize]));
+        }
+        result
     }
 }

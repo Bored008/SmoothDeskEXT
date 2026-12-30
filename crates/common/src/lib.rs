@@ -42,6 +42,7 @@ pub mod mft_read;
 pub mod mft_runs;
 pub mod mods;
 pub mod numbers;
+pub mod permanent;
 pub mod frames;
 pub mod glyph;
 pub mod hdr;

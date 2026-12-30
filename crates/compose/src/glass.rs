@@ -39,6 +39,9 @@ pub struct GlassStyle {
     pub backdrop: Backdrop,
     /// The blurred wallpaper, for live glass that has nothing else behind it. See `Glass::calm`.
     pub still: Option<CompositionBrush>,
+    /// HostBackdrop may yield opaque black when Explorer is absent.
+    pub limited_host: bool,
+    pub frame: Option<CompositionBrush>,
     /// How far the blur under glass that lies on other glass goes.
     blur: f32,
     /// One for each `Cast`: the picture, how far it reaches and how much is around its middle.
@@ -78,7 +81,60 @@ impl GlassStyle {
             // Ready before the first menu.
             gfx.effect(true, blur, h!("below"))?;
         }
-        Ok(GlassStyle { backdrop, still: None, blur, shadows })
+        Ok(GlassStyle { backdrop, still: None, limited_host: false, frame: None, blur, shadows })
+    }
+}
+
+fn curve_pixels(radius: u32, fringe: bool) -> Vec<u8> {
+    let n = radius * 2 + 2;
+    let mut pixels = Vec::with_capacity((n*n*4) as usize);
+    for y in 0..n {
+        for x in 0..n {
+            let axis = |p: u32| (radius as f32 - p.min(n-1-p) as f32 - 0.5).max(0.);
+            let inside = radius as f32 - axis(x).hypot(axis(y));
+            // Match the native region exactly. Only partial corner pixels need
+            // the opening blur beneath the tint. All straight edges stay live.
+            let coverage = if inside <= -0.71 { 0. } else if inside >= 0.5 {
+                if fringe { 0. } else { 1. }
+            } else if fringe { 1. } else {
+                let mut hits = 0;
+                for j in 0..16 {
+                    for i in 0..16 {
+                        let sample = |p: u32, k: i32| (radius as f32 - p.min(n-1-p) as f32 - (k as f32 + 0.5) / 16.).max(0.);
+                        let (dx, dy) = (sample(x,i), sample(y,j));
+                        hits += (dx*dx + dy*dy <= (radius*radius) as f32) as u32;
+                    }
+                }
+                hits as f32 / 256.
+            };
+            let a = (255. * coverage).round() as u8;
+            pixels.extend_from_slice(&[a; 4]);
+        }
+    }
+    pixels
+}
+
+#[cfg(test)]
+#[test]
+fn smooth_curve_has_no_inner_ring() {
+    for radius in [11, 18, 24, 26, 28, 42] {
+        let n = (radius * 2 + 2) as usize;
+        let pixels = curve_pixels(radius, false);
+        let fringe = curve_pixels(radius, true);
+        for y in 0..n {
+            let at = |x: usize| pixels[4 * (y * n + x) + 3];
+            for x in 0..n/2 {
+                assert_eq!(at(x), at(n-1-x));
+                assert!(at(x) <= at(x+1));
+            }
+            if y >= 2 && y < n-2 { assert_eq!(at(n/2), 255); }
+        }
+        assert_eq!(pixels[4 * (n/2) + 3], 255);
+        assert!(pixels.iter().any(|&a| a > 0 && a < 255));
+        for (&a,&b) in pixels.iter().zip(&fringe) {
+            if a > 0 && a < 255 { assert_eq!(b, 255); }
+        }
+        assert_eq!(fringe[4 * (n/2) + 3], 0);
     }
 }
 
@@ -123,6 +179,9 @@ pub struct Glass {
     tint: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
+    masked: RefCell<Option<(ContainerVisual, SpriteVisual, SpriteVisual)>>,
+    clip: CompositionGeometricClip,
+    mask_radius: Cell<u32>,
     /// Clipped to the shape; its origin is the overlay's origin.
     pub content: ContainerVisual,
     /// Not clipped; its origin is the overlay's origin too.
@@ -140,6 +199,8 @@ pub struct Glass {
     /// Lies over the live backdrop while the glass is calm.
     still: SpriteVisual,
     calm: Cell<bool>,
+    limited_host: Cell<bool>,
+    native: Cell<bool>,
     /// Around open live glass: see `wake`.
     halo: SpriteVisual,
     awake: Cell<bool>,
@@ -174,7 +235,7 @@ impl Glass {
         let pos2 = expr(&HSTRING::from(POS))?;
         let pos3 = expr(&HSTRING::from("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?;
         let size = expr(h!("Vector2(g.w, g.h)"))?;
-        let radius = expr(h!("Vector2(Min(g.r, g.h / 2), Min(g.r, g.h / 2))"))?;
+        let radius = expr(h!("Vector2(Min(g.r, Min(g.w, g.h) / 2), Min(g.r, Min(g.w, g.h) / 2))"))?;
 
         let geo = c.CreateRoundedRectangleGeometry()?;
         geo.StartAnimation(h!("Offset"), &pos2)?;
@@ -185,7 +246,11 @@ impl Glass {
         let shadow = c.CreateSpriteVisual()?;
         let body = c.CreateContainerVisual()?;
         body.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
-        body.SetClip(&c.CreateGeometricClipWithGeometry(&geo)?)?;
+        // Soft borders apply to the rounded clip and its animated descendants.
+        // Keep the content and the blur on the same subpixel boundary.
+        body.SetBorderMode(CompositionBorderMode::Soft)?;
+        let clip = c.CreateGeometricClipWithGeometry(&geo)?;
+        body.SetClip(&clip)?;
         let (backdrop, tint) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
         for v in [&backdrop, &tint] {
             v.StartAnimation(h!("Offset"), &pos3)?;
@@ -204,11 +269,10 @@ impl Glass {
         let line = c.CreateRoundedRectangleGeometry()?;
         line.StartAnimation(h!("Offset"), &expr(h!("Vector2(g.px - g.w * g.ax + 0.5, g.py - g.h * g.ay + 0.5)"))?)?;
         line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w - 1, 0), Max(g.h - 1, 0))"))?)?;
-        line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Min(g.r, g.h / 2) - 0.5, Min(g.r, g.h / 2) - 0.5)"))?)?;
+        line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Max(Min(g.r, Min(g.w, g.h) / 2) - 0.5, 0), Max(Min(g.r, Min(g.w, g.h) / 2) - 0.5, 0))"))?)?;
         let shape = c.CreateSpriteShapeWithGeometry(&line)?;
         shape.SetStrokeThickness(1.0)?;
         rim.Shapes()?.Append(&shape)?;
-
         let kids = root.Children()?;
         let halo = c.CreateSpriteVisual()?;
         halo.SetBrush(&c.CreateColorBrushWithColor(windows::UI::Color { A: 1, R: 0, G: 0, B: 0 })?)?;
@@ -227,6 +291,9 @@ impl Glass {
             tint,
             shadow,
             rim,
+            clip,
+            masked: RefCell::new(None),
+            mask_radius: Cell::new(0),
             content,
             above,
             anchor: Cell::new((0.0, 0.0)),
@@ -239,6 +306,8 @@ impl Glass {
             frost: RefCell::new(None),
             still,
             calm: Cell::new(false),
+            limited_host: Cell::new(false),
+            native: Cell::new(false),
             halo,
             awake: Cell::new(false),
             live: Cell::new(false),
@@ -271,6 +340,95 @@ impl Glass {
     pub fn recolours(&self, p: &Palette) -> bool {
         self.colours.get().is_some_and(|c| c != Self::colours_of(p))
     }
+    /// Update the existing gradients without replacing the live backdrop,
+    /// its blur effect, or the surfaces that display the window.
+    pub fn retint(&self, p: &Palette, time: Duration) -> Result<()> {
+        let to = Self::colours_of(p);
+        if self.colours.get() == Some(to) { return Ok(()); }
+        let tint: CompositionLinearGradientBrush = self.tint.Brush()?.cast()?;
+        let rim: CompositionLinearGradientBrush = self.rim.Shapes()?.GetAt(0)?
+            .cast::<CompositionSpriteShape>()?.StrokeBrush()?.cast()?;
+        let stops = [tint.ColorStops()?, rim.ColorStops()?];
+        for (i, colour) in to.into_iter().enumerate() {
+            let stop = stops[i / 2].GetAt((i % 2) as u32)?;
+            if time.is_zero() {
+                stop.StopAnimation(h!("Color"))?;
+                stop.SetColor(ui_color(colour))?;
+            } else {
+                let animation = self.gfx.compositor.CreateColorKeyFrameAnimation()?;
+                animation.InsertKeyFrame(1.0, ui_color(colour))?;
+                animation.SetDuration(span(time))?;
+                stop.StartAnimation(h!("Color"), &animation)?;
+            }
+        }
+        self.colours.set(Some(to));
+        Ok(())
+    }
+
+    // A small reusable nine-grid texture, with physical pixel coverage at
+    // the outer curve. The interior stays fully live, with no separate rim.
+    fn coverage(&self, radius: u32, fringe: bool) -> Result<CompositionNineGridBrush> {
+        let n = 2 * radius + 2;
+        let pixels = curve_pixels(radius, fringe);
+        let layer = self.gfx.layer()?;
+        layer.paint(n as f32, n as f32, 1., |p| p.raw(n, n, &pixels))?;
+        layer.stretch()?;
+        let grid = self.gfx.compositor.CreateNineGridBrush()?;
+        grid.SetInsets(radius as f32)?;
+        grid.SetSource(layer.brush())?;
+        Ok(grid)
+    }
+
+    fn smooth_panel(&self, radius: u32) -> Result<()> {
+        let c = &self.gfx.compositor;
+        let body = self.content.Parent()?;
+        let size = self.expr(h!("Vector2(Max(g.w, 1), Max(g.h, 1))"))?;
+        let surface = c.CreateVisualSurface()?;
+        surface.SetSourceVisual(&body)?;
+        surface.StartAnimation(h!("SourceOffset"), &self.expr(h!("Vector2(g.px-g.w*g.ax, g.py-g.h*g.ay)"))?)?;
+        surface.StartAnimation(h!("SourceSize"), &size)?;
+        let result = c.CreateMaskBrush()?;
+        result.SetSource(&c.CreateSurfaceBrushWithSurface(&surface)?)?;
+        result.SetMask(&self.coverage(radius, false)?)?;
+        // Crop the shared screen brush to panel-local coordinates before masking.
+        let source = c.CreateSpriteVisual()?;
+        source.SetSize(self.backdrop.Size()?)?;
+        source.SetBrush(&self.backdrop.Brush()?)?;
+        let crop = c.CreateVisualSurface()?;
+        crop.SetSourceVisual(&source)?;
+        crop.StartAnimation(h!("SourceOffset"), &self.expr(h!("Vector2(g.px-g.w*g.ax, g.py-g.h*g.ay)"))?)?;
+        crop.StartAnimation(h!("SourceSize"), &size)?;
+        let edge = c.CreateMaskBrush()?;
+        edge.SetSource(&c.CreateSurfaceBrushWithSurface(&crop)?)?;
+        edge.SetMask(&self.coverage(radius, true)?)?;
+        let fill = c.CreateSpriteVisual()?;
+        fill.SetBrush(&edge)?;
+        fill.StartAnimation(h!("Size"), &size)?;
+        fill.StartAnimation(h!("Offset"), &self.expr(h!("Vector3(g.px-g.w*g.ax, g.py-g.h*g.ay, 0)"))?)?;
+        body.Children()?.InsertAbove(&fill, &self.backdrop)?;
+        let output = c.CreateSpriteVisual()?;
+        output.SetBrush(&result)?;
+        output.StartAnimation(h!("Size"), &size)?;
+        output.StartAnimation(h!("Offset"), &self.expr(h!("Vector3(g.px-g.w*g.ax, g.py-g.h*g.ay, 0)"))?)?;
+        let children = self.root.Children()?;
+        children.InsertAbove(&output, &body)?;
+        children.Remove(&body)?;
+        self.masked.replace(Some((body.clone(), output, fill)));
+        body.SetClip(None::<&CompositionClip>)?;
+        Ok(())
+    }
+
+    fn restore_panel(&self) -> Result<()> {
+        if let Some((body, output, fill)) = self.masked.borrow_mut().take() {
+            body.Children()?.Remove(&fill)?;
+            body.SetClip(&self.clip)?;
+            let children = self.root.Children()?;
+            children.InsertAbove(&body, &output)?;
+            children.Remove(&output)?;
+        }
+        Ok(())
+    }
+
     /// It takes `time` to get from the colours it has to the new ones.
     pub fn style(&self, s: &GlassStyle, p: &Palette, time: Duration) -> Result<()> {
         let to = Self::colours_of(p);
@@ -290,17 +448,30 @@ impl Glass {
         let c = &self.gfx.compositor;
         match &s.backdrop {
             Backdrop::Live => {
-                if let Ok(behind) = c.CreateHostBackdropBrush() {
+                if let Some(frame) = &s.frame {
+                    // DWM applies no extra saturation to the live underlay.
+                    self.backdrop.SetBrush(frame)?;
+                    self.mask_radius.set(0);
+                    self.backdrop.SetIsVisible(true)?;
+                } else if let Ok(behind) = c.CreateHostBackdropBrush() {
                     // Raw blur washes colours out; put some life back.
                     let brush = self.gfx.effect(false, if p.dark { 1.55 } else { 1.35 }, h!("behind"))?;
                     brush.SetSourceParameter(h!("behind"), &behind)?;
                     self.backdrop.SetBrush(&brush)?;
+                    self.backdrop.SetIsVisible(true)?;
                 } else {
                     self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
+                    self.backdrop.SetIsVisible(true)?;
                 }
             }
-            Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
-            Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
+            Backdrop::Wallpaper(b) => {
+                self.backdrop.SetBrush(b)?;
+                self.backdrop.SetIsVisible(true)?;
+            }
+            Backdrop::Solid => {
+                self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
+                self.backdrop.SetIsVisible(true)?;
+            }
         }
         if let Some(f) = &*self.frost.borrow() {
             let live = matches!(s.backdrop, Backdrop::Live);
@@ -312,6 +483,10 @@ impl Glass {
             f.SetIsVisible(live)?;
         }
         self.live.set(matches!(s.backdrop, Backdrop::Live));
+        self.limited_host.set(self.live.get() && s.limited_host && s.frame.is_none());
+        if s.frame.is_none() { self.restore_panel()?; self.mask_radius.set(0); self.native.set(false); self.panel_rim(true); }
+        if !self.native.get() { self.backdrop.SetOpacity(self.host_alpha())?; }
+        self.still.SetOpacity(self.wall_alpha())?;
         match s.still.as_ref().filter(|_| self.live.get()) {
             Some(wall) => {
                 let brush = self.gfx.effect(false, if p.dark { 1.55 } else { 1.35 }, h!("wall"))?;
@@ -324,7 +499,7 @@ impl Glass {
         }
         // The wallpaper is drawn as if the sprite were the whole screen.
         let expr = |e: &HSTRING| self.expr(e);
-        if let Backdrop::Wallpaper(_) = s.backdrop {
+        if matches!(s.backdrop, Backdrop::Wallpaper(_)) || s.frame.is_some() {
             self.backdrop.StopAnimation(h!("Offset"))?;
             self.backdrop.StopAnimation(h!("Size"))?;
             self.backdrop.SetOffset(Vector3::default())?;
@@ -403,6 +578,10 @@ impl Glass {
     pub fn move_to(&self, s: Shape, spring: Option<Spring>) -> Result<()> {
         let now = Instant::now();
         let target = self.numbers(s);
+        let radius = s.radius.round().clamp(8., 256.) as u32;
+        if self.native.get() && self.mask_radius.get() != radius {
+            self.update_mask(radius);
+        }
         let mut vals = self.values.borrow_mut();
         for (i, a) in vals.iter_mut().enumerate() {
             if a.target() == target[i] && (spring.is_some() || a.settled(now)) {
@@ -444,6 +623,41 @@ impl Glass {
     pub fn left(&self, now: Instant) -> Duration {
         self.values.borrow().iter().map(|v| v.left(now, 1.0)).max().unwrap_or_default()
     }
+    pub fn panel_rim(&self, visible: bool) {
+        // The nine-grid shadow overlaps the panel by several pixels. An opaque
+        // opening frame used to cover that band, but the live underlay cannot.
+        if self.rim.IsVisible().ok() != Some(visible) {
+            let _ = self.rim.SetIsVisible(visible);
+        }
+        if self.shadow.IsVisible().ok() != Some(visible) {
+            let _ = self.shadow.SetIsVisible(visible);
+        }
+    }
+    fn update_mask(&self, radius: u32) {
+        self.mask_radius.set(radius);
+        // An isolated visual surface cannot sample sibling panels through a backdrop brush.
+        if self.restore_panel().is_ok() && self.frost.borrow().is_none() {
+            let _ = self.smooth_panel(radius);
+        }
+    }
+
+    pub fn native_underlay(&self, on: bool) {
+        if self.native.replace(on) == on { return; }
+        if on {
+            self.update_mask(self.values.borrow()[4].target().round().clamp(8., 256.) as u32);
+        } else {
+            let _ = self.restore_panel();
+        }
+        let _ = self.backdrop.StopAnimation(h!("Opacity"));
+        let _ = self.backdrop.SetOpacity(if on { 0.0 } else { self.host_alpha() });
+    }
+
+    pub fn live_in(&self, from: (f32, f32), time: Duration) -> Result<()> {
+        self.show()?;
+        self.root.SetCenterPoint(Vector3 { X: from.0, Y: from.1, Z: 0.0 })?;
+        // The native blur is already in place. Animate content, not the HWND.
+        fade(&self.content, Some(0.0), 1.0, time, Duration::ZERO)
+    }
     pub fn settled(&self, now: Instant) -> bool {
         self.values.borrow().iter().all(|v| v.settled(now))
     }
@@ -470,11 +684,15 @@ impl Glass {
     /// Show the still picture of the wallpaper instead of the live backdrop. Windows repaints only
     /// the part of a window that changed, and blurs that part anew: next to the rest, which it left
     /// alone, it shows as a box of another shade. A still picture has no such seams.
+    fn host_alpha(&self) -> f32 { if self.limited_host.get() { 0.28 } else { 1.0 } }
+    fn wall_alpha(&self) -> f32 {
+        if self.calm.get() { 1.0 } else if self.limited_host.get() { 0.16 } else { 0.0 }
+    }
     pub fn calm(&self, on: bool, time: Duration, delay: Duration) -> Result<()> {
         if self.calm.replace(on) == on {
             return Ok(());
         }
-        fade(&self.still, None, if on { 1.0 } else { 0.0 }, time, delay)
+        fade(&self.still, None, self.wall_alpha(), time, delay)
     }
     /// Have all of a live glass repainted for as long as a part of it changes, for the same reason.
     pub fn renew(&self, time: Duration) -> Result<()> {
@@ -571,13 +789,16 @@ impl Glass {
             return fade(&self.root, from, to, time, wait);
         }
         let f = |v: Visual| fade(&v, from, to, time, wait);
-        for v in [self.shadow.cast()?, self.backdrop.cast()?, self.tint.cast()?, self.content.cast()?, self.rim.cast()?, self.above.cast()?] {
+        for v in [self.shadow.cast()?, self.tint.cast()?, self.content.cast()?, self.rim.cast()?, self.above.cast()?] {
             f(v)?;
         }
         self.frost.borrow().as_ref().map_or(Ok(()), |v| f(v.cast()?))?;
         // The picture of the wallpaper has an opacity of its own.
-        if self.calm.get() {
-            fade(&self.still, from, to, time, wait)?;
+        let a = if self.native.get() { 0.0 } else { self.host_alpha() };
+        fade(&self.backdrop, from.map(|x| x * a), to * a, time, wait)?;
+        let b = self.wall_alpha();
+        if b > 0.0 {
+            fade(&self.still, from.map(|x| x * b), to * b, time, wait)?;
         }
         Ok(())
     }

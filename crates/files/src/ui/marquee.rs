@@ -101,6 +101,15 @@ pub(crate) unsafe fn point_on_row(h: HWND, cr: RECT, pt: POINT) -> bool {
     let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
     if SendMessageW(h, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return false; }
     let card = card_rect(r, fitted::rows_right(h, cr.right));
+    let width = SendMessageW(h, LVM_GETCOLUMNWIDTH, 0, 0) as i32;
+    if pt.x < width && pt.x > card.left + sc(48) {
+        let name = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).map(|row| row.name.clone())));
+        if let Some(name) = name {
+            let text: Vec<u16> = name.encode_utf16().chain([0]).collect();
+            let len = SendMessageW(h, LVM_GETSTRINGWIDTHW, 0, text.as_ptr() as isize) as i32;
+            if len > 0 && pt.x > card.left + sc(48) + len { return false; }
+        }
+    }
     pt.x >= card.left && pt.x < card.right && pt.y >= card.top && pt.y < card.bottom
 }
 

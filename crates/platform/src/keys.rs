@@ -12,6 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
+    Settings,
     /// The Windows key on its own.
     Win,
     /// Win+1…9, counted from 0; with Shift: a new window.
@@ -31,6 +32,8 @@ pub enum Key {
     Sound,
     /// Alt+Tab pressed; true goes backwards.
     Switch(bool),
+    /// A window switcher that stays open after releasing the keys.
+    SwitchOpen(bool),
     /// Alt released: go to the chosen window.
     SwitchDone,
     /// A key pressed while the switcher is open.
@@ -52,11 +55,15 @@ pub enum Key {
     DeskPaste,
     /// The space bar there: a look into the selected file. With `true` it only closes.
     DeskLook(bool),
+    DeskDismiss,
     /// A shortcut that belongs to Windows, but Windows did not get to see it. With Shift?
     Native(u16, bool),
 }
 
 /// Handle standalone Win while leaving Win combinations to Windows.
+pub static SMOOTH_SNIP: AtomicBool = AtomicBool::new(false);
+pub fn mark_snip() { SNIP.store(unsafe { GetTickCount64() }, Relaxed); }
+pub static SETTINGS_KEY: AtomicU32 = AtomicU32::new(0);
 pub static WIN_ONLY: AtomicBool = AtomicBool::new(false);
 pub static WIN: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
@@ -83,8 +90,12 @@ static SNIP: AtomicU64 = AtomicU64::new(0);
 
 /// Seconds since keys for a screenshot were pressed: Print Screen or Win+Shift+S.
 pub fn since_snip() -> Option<u64> {
+    since_snip_ms().map(|ms| ms / 1000)
+}
+/// Milliseconds since keys for a screenshot were pressed: Print Screen or Win+Shift+S.
+pub fn since_snip_ms() -> Option<u64> {
     let t = SNIP.load(Relaxed);
-    (t != 0).then(|| unsafe { GetTickCount64() }.saturating_sub(t) / 1000)
+    (t != 0).then(|| unsafe { GetTickCount64() }.saturating_sub(t))
 }
 
 /// What to do with one key event. No system calls, so it can be tested.
@@ -177,7 +188,7 @@ impl Machine {
             self.down[VK_LWIN.0 as usize] = false;
             self.down[VK_RWIN.0 as usize] = false;
         }
-        if matches!(VIRTUAL_KEY(vk), VK_LMENU | VK_RMENU | VK_MENU | VK_LSHIFT | VK_RSHIFT | VK_SHIFT | VK_LCONTROL | VK_RCONTROL) {
+        if matches!(VIRTUAL_KEY(vk), VK_LMENU | VK_RMENU | VK_MENU | VK_LSHIFT | VK_RSHIFT | VK_SHIFT | VK_LCONTROL | VK_RCONTROL | VK_CONTROL) {
             // These change with this very event.
             return;
         }
@@ -202,6 +213,7 @@ impl Machine {
         self.alt &= h.alt;
         self.shift &= h.shift;
         if !h.ctrl {
+            self.down[VK_CONTROL.0 as usize] = false;
             self.down[VK_LCONTROL.0 as usize] = false;
             self.down[VK_RCONTROL.0 as usize] = false;
         }
@@ -221,7 +233,15 @@ impl Machine {
             }
         }
         let was = std::mem::replace(&mut self.down[i], down);
-        let mut out = self.decide(vk, down, was, on, now);
+        // Touchpad drivers can emit the browser search key for a three-finger tap.
+        // Leave physical browser keys and modified shortcuts alone.
+        let mut out = if injected && VIRTUAL_KEY(vk) == VK_BROWSER_SEARCH && on.win
+            && !self.win && !self.alt && !self.shift && !self.ctrl_down()
+        {
+            Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Search) }
+        } else {
+            self.decide(vk, down, was, on, now)
+        };
         if !down {
             out.swallow = std::mem::take(&mut self.eaten[i]);
         } else if !out.swallow {
@@ -230,6 +250,9 @@ impl Machine {
             self.eaten[i] = true;
         }
         out
+    }
+    fn ctrl_down(&self) -> bool {
+        [VK_CONTROL, VK_LCONTROL, VK_RCONTROL].iter().any(|k| self.down[k.0 as usize])
     }
     fn decide(&mut self, vk: u16, down: bool, was: bool, on: &On, now: u32) -> Verdict {
         let v = VIRTUAL_KEY(vk);
@@ -260,13 +283,14 @@ impl Machine {
                 return out;
             }
             VK_LMENU | VK_RMENU | VK_MENU => {
-                if !down {
+                let alt = [VK_LMENU, VK_RMENU, VK_MENU].iter().any(|key| self.down[key.0 as usize]);
+                if !alt && !down {
                     if on.switching {
                         out.key = Some(Key::SwitchDone);
                     }
                     out.mask = std::mem::take(&mut self.alt_kept);
                 }
-                self.alt = down;
+                self.alt = alt;
                 if self.win {
                     self.used = true;
                 }
@@ -296,7 +320,9 @@ impl Machine {
         }
         if v == VK_TAB && self.alt && !self.win && on.alt_tab {
             self.alt_kept = true;
-            return Verdict { swallow: true, mask: false, key: down.then_some(Key::Switch(self.shift)) };
+            let sticky = self.ctrl_down() && !self.down[VK_RMENU.0 as usize];
+            let key = if sticky { (!was).then_some(Key::SwitchOpen(self.shift)) } else { Some(Key::Switch(self.shift)) };
+            return Verdict { swallow: true, mask: false, key: if down { key } else { None } };
         }
         // Ctrl+Esc is the standard Windows fallback for Start; Ctrl+Shift+Esc stays Task Manager.
         if on.win && v == VK_ESCAPE && !self.win && !self.alt && !self.shift && (self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) {
@@ -327,14 +353,15 @@ impl Machine {
             }
             if !self.alt && !ctrl {
                 let k = match vk {
+                    0x49 if SETTINGS_KEY.load(Relaxed) == 1 + self.shift as u32 => Some(Key::Settings),
                     0x56 if on.clips && !self.shift => Some(Key::Clips),
                     0x45 if on.files && !self.shift => Some(Key::Files),
+                    0x53 if self.shift && SMOOTH_SNIP.load(Relaxed) => Some(Key::Native(vk, true)),
                     _ if !on.win => None,
                     0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
                     0x41 if !self.shift => Some(Key::Quick),
                     0x42 if !self.shift => Some(Key::Tray),
                     0x4E if on.notes && !self.shift => Some(Key::Notifications),
-                    // Win+Shift+S is a screenshot and stays with Windows.
                     0x53 | 0x51 if !self.shift => Some(Key::Search),
                     _ => None,
                 };
@@ -344,9 +371,9 @@ impl Machine {
                     return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(k) };
                 }
             }
-            if down {
-                self.used = true;
-            }
+            // The other key's down event may have gone to the elevated
+            // hook or been consumed by another hotkey handler.
+            self.used = true;
             if self.hidden {
                 self.win_at = now;
                 let alone = !self.alt && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize];
@@ -364,7 +391,7 @@ fn native(v: VIRTUAL_KEY, shift: bool) -> bool {
     if shift {
         v == VK_S
     } else {
-        matches!(v, VK_D | VK_E | VK_G | VK_I | VK_L | VK_M | VK_P | VK_R | VK_UP | VK_DOWN)
+        matches!(v, VK_D | VK_E | VK_G | VK_I | VK_L | VK_M | VK_P | VK_R | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT)
     }
 }
 
@@ -425,6 +452,11 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     if v == VK_SNAPSHOT || down && v == VK_S && held(VK_SHIFT) && (held(VK_LWIN) || held(VK_RWIN)) {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }
+                    // A driver replaying Win during a chord can report Win as up.
+                    // Ignore the replay before agree() resets the physical press.
+                    if injected && matches!(v, VK_LWIN | VK_RWIN) && m.win && m.by_hand {
+                        return Verdict::default();
+                    }
                     m.agree(k.vkCode as u16, Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) }, k.time);
                     if on.switching && !m.alt && !held(VK_MENU) {
                         // Alt was released where we could not see it.
@@ -468,7 +500,7 @@ fn window(h: isize) -> HWND {
 fn share(on: bool) {
     let h = HOST.load(Relaxed);
     if h != 0 {
-        let bits = if on { [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &WALL, &TASKS].iter().enumerate().map(|(i, b)| (b.load(Relaxed) as usize) << i).sum() } else { 0usize };
+        let bits: usize = if on { ((SETTINGS_KEY.load(Relaxed) as usize & 3) << 10) | ((WALL.load(Relaxed) as usize) << 12) | [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &TASKS, &SMOOTH_SNIP].iter().enumerate().map(|(i, b)| (b.load(Relaxed) as usize) << i).sum::<usize>() } else { 0usize };
         unsafe {
             let _ = SetPropW(window(h), NOTE, Some(HANDLE(bits as _)));
         }
@@ -495,7 +527,9 @@ fn ours_to_answer() -> bool {
         }
         if high {
             let bits = GetPropW(window(host), NOTE).0 as usize;
-            for (i, b) in [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &WALL, &TASKS].iter().enumerate() {
+            SETTINGS_KEY.store(((bits >> 10) & 3) as u32, Relaxed);
+            WALL.store((bits >> 12) & 1 != 0, Relaxed);
+            for (i, b) in [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &TASKS, &SMOOTH_SNIP].iter().enumerate() {
                 b.store(bits >> i & 1 != 0, Relaxed);
             }
         }
@@ -543,11 +577,13 @@ impl Key {
             Key::Mute => (12, 0),
             Key::Notifications => (13, 0),
             Key::Sound => (14, 0),
-            Key::DeskNear | Key::DeskMenu(..) | Key::DeskKey | Key::DeskPaste | Key::DeskLook(_) => (0, 0), // the desktop is no program with more rights
+            Key::DeskNear | Key::DeskMenu(..) | Key::DeskKey | Key::DeskPaste | Key::DeskLook(_) | Key::DeskDismiss => (0, 0), // the desktop is no program with more rights
             Key::Files => (16, 0),
             Key::Tasks => (17, 0),
             Key::Find => (18, 0),
-            Key::Wall => (19, 0),
+            Key::Wall => (20, 0),
+            Key::SwitchOpen(back) => (19, back as isize),
+            Key::Settings => (21, 0),
             Key::Native(k, shift) => (15, (k as isize) << 1 | shift as isize),
         }
     }
@@ -567,11 +603,13 @@ impl Key {
             12 => Key::Mute,
             13 => Key::Notifications,
             14 => Key::Sound,
+            21 => Key::Settings,
             15 => Key::Native((b >> 1) as u16, b & 1 != 0),
             16 => Key::Files,
             17 => Key::Tasks,
             18 => Key::Find,
-            19 => Key::Wall,
+            19 => Key::SwitchOpen(b != 0),
+            20 => Key::Wall,
             _ => return None,
         })
     }
@@ -665,7 +703,7 @@ fn desk_key(v: VIRTUAL_KEY, down: bool) -> bool {
     if v == VK_SPACE && SPACE.get() {
         SPACE.set(down);
         if !down {
-            tell(Key::DeskLook(true)); // it is there for as long as the key is held
+            tell(Key::DeskLook(true));
         }
         return true;
     }
@@ -691,7 +729,7 @@ fn desk_key(v: VIRTUAL_KEY, down: bool) -> bool {
         }
         if matches!(v, VK_SPACE | VK_ESCAPE) {
             SPACE.set(v == VK_SPACE);
-            tell(Key::DeskLook(v == VK_ESCAPE));
+            tell(if v == VK_ESCAPE { Key::DeskDismiss } else { Key::DeskLook(false) });
         } else if v == VK_APPS {
             if !down {
                 tell(Key::DeskKey);
@@ -704,10 +742,14 @@ fn desk_key(v: VIRTUAL_KEY, down: bool) -> bool {
     true
 }
 
-/// Install the hook. Does nothing if it is already there.
+/// What is wanted may have changed.
+const AGAIN: u32 = WM_APP + 1;
+/// Install the hook, or have the one that is there look at the settings again.
 pub fn start(post: Post<Key>) {
     share(true);
-    if THREAD.load(Relaxed) != 0 {
+    let t = THREAD.load(Relaxed);
+    if t != 0 {
+        let _ = unsafe { PostThreadMessageW(t, AGAIN, WPARAM(0), LPARAM(0)) };
         return;
     }
     let (tx, rx) = std::sync::mpsc::channel();
@@ -720,9 +762,19 @@ pub fn start(post: Post<Key>) {
         let mut m = MSG::default();
         // Every move of the mouse goes through a hook for it, so there is one only while the pointer is over the desktop.
         const LOOK: [u32; 2] = [120, 30]; // still, moving
-        let look = (ABOVE.load(Relaxed) == 0).then(|| SetTimer(None, 0, LOOK[0], None));
+        let wanted = || ABOVE.load(Relaxed) == 0 && DESK.load(Relaxed);
+        let mut look = wanted().then(|| SetTimer(None, 0, LOOK[0], None));
         let mut quick = false;
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            if m.message == AGAIN && look.is_some() != wanted() {
+                match look.take() {
+                    Some(t) => {
+                        let _ = KillTimer(None, t);
+                        watch_desk(); // lets go of the mouse
+                    }
+                    None => (look, quick) = (Some(SetTimer(None, 0, LOOK[0], None)), false),
+                }
+            }
             if m.message == WM_TIMER {
                 let moved = watch_desk();
                 if let Some(t) = look.filter(|_| moved != quick) {
@@ -770,6 +822,24 @@ mod tests {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
     const LWIN: u16 = VK_LWIN.0;
+    #[test]
+    fn touchpad_taps_and_directional_swipes() {
+        let mut m = Machine::default();
+        let tap = VK_BROWSER_SEARCH.0;
+        assert_eq!(m.step(tap, true, &ALL, 0, true).key, Some(Key::Search));
+        assert_eq!(m.step(tap, true, &ALL, 1, true).key, None);
+        assert!(m.step(tap, false, &ALL, 2, true).swallow);
+        assert_eq!(m.step(tap, true, &ALL, 3, false), Verdict::default());
+        for (ctrl, back) in [(VK_CONTROL, false), (VK_RCONTROL, true)] {
+            let mut m = Machine::default();
+            m.step(ctrl.0, true, &ALL, 0, true);
+            m.step(ALT, true, &ALL, 1, true);
+            if back { m.step(VK_SHIFT.0, true, &ALL, 2, true); }
+            assert_eq!(m.step(TAB, true, &ALL, 3, true).key, Some(Key::SwitchOpen(back)));
+            assert!(m.step(TAB, false, &ALL, 4, true).swallow);
+        }
+    }
+
     const ALT: u16 = VK_LMENU.0;
     const TAB: u16 = VK_TAB.0;
 
@@ -778,6 +848,19 @@ mod tests {
         let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (LWIN, true), (LWIN, false)]);
         assert_eq!(v[2], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
         assert!(v.iter().all(|v| !v.swallow));
+    }
+    #[test]
+    fn releasing_a_shortcut_never_opens_start_even_after_a_missed_press() {
+        for key in [VK_D.0, VK_E.0, VK_I.0] {
+            for down in [true, false] {
+                let mut m = Machine::default();
+                m.step(LWIN, true, &ALL, 0, false);
+                if down { m.step(key, true, &ALL, 1, false); }
+                m.step(key, false, &ALL, 2, false);
+                assert_ne!(m.step(LWIN, false, &ALL, 3, false).key, Some(Key::Win));
+            }
+        }
+        assert_eq!(Key::unpack(21, 0), Some(Key::Settings));
     }
     #[test]
     fn windows_shortcuts_stay_with_windows() {
