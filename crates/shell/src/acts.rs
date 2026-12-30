@@ -490,6 +490,7 @@ impl App {
             Act::YtOpenSearch(q) => {
                 self.open(What::Music, None, None);
                 self.st.drafts.insert(Field::Music, TextBox::new(&q));
+                self.dirty |= topic::EDIT;
                 self.yt_search(q);
             }
             Act::YtPlay(ctx, track) => {

@@ -35,7 +35,7 @@
 - **Latest release:** `v1.0.10` at `a8eac89` (CI + release green); `main` docs head `1d318ea`
 - **Current task/branch:** `integration/next-build` — **Phase 2 complete** (LastWave engine + native YT Music widget)
 - **Done on `integration/next-build`:** upstream `v1.0.5` sync (`f1670e1`); status-clock / date-time panel split (`092187a`, `16b22d0`); Phase 2 sub-step 1 vendoring (`4c8acaa`), sub-step 2 `music.rs` engine bridge (`f14681b`), sub-step 3 `What::Music` + `views/music.rs` (`d5bba90`, `900f063`), sub-step 4 `Win+Shift+Y` hotkey + hook fallback (`522d495`, `4f268fd`), sub-step 5 `search.rs` `music`/`m <song>` commands (`9bc366f`, `f238305`), sub-step 6 `Bar.yt_music_widget` + `Settings -> Bar -> Music` + ON/OFF routing (`65026f0`), sub-step 7 `jobs.rs` wording + Phase 2 handoff checkpoint.
-- **Next task:** Phase 3 — full integration + Windows manual checklist (do not bump version/changelog or push `v*` tags without explicit user confirmation).
+- **Next task:** Windows manual verification checklist on `integration/next-build`, then merge/release prep ONLY after explicit user confirmation.
 - **Do not touch:** `main` @ `1d318ea`, `v1.0.10` tag, releases/tags/version bumps without explicit user confirmation.
 
 ### Phase 2 Handoff — LastWave engine + native Music Widget (branch `integration/next-build`)

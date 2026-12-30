@@ -1071,6 +1071,9 @@ impl App {
                 }
             }
             Msg::MusicTrack(t) => {
+                if st.cfg.bar.yt_music_widget {
+                    return;
+                }
                 match t {
                     Some(track) => {
                         match track.cover.as_ref() {
@@ -1100,6 +1103,9 @@ impl App {
                 }
             }
             Msg::MusicPaused => {
+                if st.cfg.bar.yt_music_widget {
+                    return;
+                }
                 if let Some(t) = &mut st.track {
                     if t.app == "SmoothMusic" {
                         (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);
