@@ -89,8 +89,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
-        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW,
-        What::Clock => CLOCK | AGENDA | LISTS | EDIT | VIEW,
+        What::Home => MEDIA | TIMER | ICONS | LISTS | EDIT | VIEW,
+        What::Clock => NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Find => SEARCH | ICONS | EDIT | VIEW,
         What::Code => PILL | VIEW,
@@ -252,6 +252,7 @@ pub fn body_in_view(ui: &mut Ui, w: &What, top: f32, bottom: f32) {
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),
+        What::Clock => home::clock_body(ui),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),
         What::Quick(q) => quick::body(ui, *q),

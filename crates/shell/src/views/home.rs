@@ -11,10 +11,11 @@ use smooth_core::{rect, Rect};
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
+const NOTES: f32 = 140.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    [(h.stash, Tab::Stash), (h.todo, Tab::Todo)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
@@ -43,30 +44,124 @@ pub(crate) fn calendar_height(st: &State) -> f32 {
     34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0
 }
 
+/// The greeting panel: the music player, timer and kept lists.
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
-    let mut y = PAD + 50.0 + 12.0;
     let has_media = h.media && st.track.is_some();
-    let has_below = h.timer || tab(st).is_some() || h.calendar;
+    let has_timer = h.timer;
+    let has_tab = tab(st).is_some();
+    let mut y = PAD;
     if has_media {
-        y += 120.0 + if st.lyrics_on { 58.0 } else { 0.0 } + if has_below { 10.0 } else { PAD };
+        y += 120.0 + if st.lyrics_on { 6.0 + 52.0 } else { 0.0 };
+        if has_timer || has_tab {
+            y += 10.0;
+        }
     }
-    if h.timer {
-        y += timer_height(st) + 10.0;
+    if has_timer {
+        y += timer_height(st);
+        if has_tab {
+            y += 10.0;
+        }
     }
-    if tab(st).is_some() {
-        y += 36.0 + 10.0 + LIST + 10.0;
+    if has_tab {
+        y += 36.0 + 10.0 + LIST;
     }
-    if h.calendar {
-        y += calendar_height(st) + PAD - 4.0;
+    if !has_media && !has_timer && !has_tab {
+        y += 24.0;
     }
-    if !has_media && !has_below {
-        y += PAD;
-    }
+    y += PAD;
     (W, y.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let h = &st.cfg.home;
+    let has_media = h.media && st.track.is_some();
+    let has_timer = h.timer;
+    let has_tab = tab(st).is_some();
+    let mut a = ui.p.area().inset(PAD, PAD);
+    if has_media {
+        media(ui, a.cut_top(120.0));
+        if st.lyrics_on {
+            a.cut_top(6.0);
+            lyrics_strip(ui, a.cut_top(52.0));
+        }
+        if has_timer || has_tab {
+            a.cut_top(10.0);
+        }
+    }
+    if has_timer {
+        timer(ui, a.cut_top(timer_height(st)));
+        if has_tab {
+            a.cut_top(10.0);
+        }
+    }
+    if let Some(on) = tab(st) {
+        let items: Vec<_> = tabs(st)
+            .into_iter()
+            .map(|t| {
+                let (name, n) = match t {
+                    Tab::Stash => (tr("Stash"), 0),
+                    Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
+                    Tab::Notes => (tr("Notifications"), st.unread()),
+                };
+                (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
+            })
+            .collect();
+        ui.segments(a.cut_top(36.0), &items);
+        a.cut_top(10.0);
+        let mut list = a.cut_top(LIST);
+        if on == Tab::Todo {
+            ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
+            list.cut_bottom(6.0);
+        }
+        let rows = rows(st, on);
+        // Stays above the list, however far that is scrolled.
+        if on != Tab::Todo && rows > 0 {
+            let mut top = list.cut_top(28.0);
+            list.cut_top(4.0);
+            // As wide as their words, so that they stand at the edges of the list.
+            let wide = |ui: &Ui, s: &str| ui.p.measure(s, 13.0, 600) + 28.0;
+            let w = wide(ui, tr("Clear everything"));
+            ui.button(top.cut_right(w), None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
+            if on == Tab::Stash {
+                let w = wide(ui, tr("Show everything"));
+                ui.button(top.cut_left(w), None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
+            }
+        }
+        if rows == 0 {
+            match on {
+                Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
+                Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
+                Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
+            }
+        } else {
+            ui.out.body = Some((list, rows as f32 * row_height(on)));
+        }
+    }
+    if !has_media && !has_timer && !has_tab {
+        ui.empty(a, g::HOME, tr("Nothing here yet"), "");
+    }
+}
+
+/// The date and time panel: greeting, clock, notifications and calendar.
+pub fn clock_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let h = &st.cfg.home;
+    let mut y = PAD + 50.0 + 12.0;
+    if h.notifications {
+        y += 24.0 + 8.0 + NOTES + 12.0;
+    }
+    if h.calendar {
+        y += calendar_height(st);
+    }
+    if !h.notifications && !h.calendar {
+        y += 24.0;
+    }
+    y += PAD;
+    (W, y.min(ctx.h - 24.0))
+}
+
+pub fn clock_draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let h = &st.cfg.home;
     let mut a = ui.p.area().inset(PAD, PAD);
@@ -84,70 +179,33 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), rect(head.x, head.y + 4.0, head.w, 24.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 29.0, head.w, 17.0), 12.5, 400, c.dim);
 
-    if h.media && st.track.is_some() {
-        media(ui, a.cut_top(120.0));
-        if st.lyrics_on {
-            a.cut_top(6.0);
-            lyrics_strip(ui, a.cut_top(52.0));
+    if h.notifications {
+        let unread = st.unread();
+        let title = if unread > 0 { format!("{}  {}", tr("Notifications"), unread) } else { tr("Notifications").to_string() };
+        let mut bar = a.cut_top(24.0);
+        if !st.notes.is_empty() {
+            let w = ui.p.measure(tr("Clear everything"), 13.0, 600) + 28.0;
+            ui.button(bar.cut_right(w), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
         }
-        a.cut_top(10.0);
-    }
-    if h.timer {
-        timer(ui, a.cut_top(timer_height(st)));
-        a.cut_top(10.0);
-    }
-    if let Some(on) = tab(st) {
-        let items: Vec<_> = tabs(st)
-            .into_iter()
-            .map(|t| {
-                let (name, n) = match t {
-                    Tab::Stash => (tr("Stash"), 0),
-                    Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
-                    Tab::Notes => (tr("Notifications"), st.unread()),
-                };
-                (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
-            })
-            .collect();
-        ui.segments(a.cut_top(36.0), &items);
-        a.cut_top(10.0);
-        let mut list = a.cut_top(LIST);
-        a.cut_top(10.0);
-        if on == Tab::Todo {
-            ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
-            list.cut_bottom(6.0);
-        }
-        let rows = rows(st, on);
-        // Stays above the list, however far that is scrolled.
-        if on != Tab::Todo && rows > 0 {
-            let mut top = list.cut_top(28.0);
-            list.cut_top(4.0);
-            let clear = if on == Tab::Notes { Act::NotesClear } else { Act::StashClear };
-            // As wide as their words, so that they stand at the edges of the list.
-            let wide = |ui: &Ui, s: &str| ui.p.measure(s, 13.0, 600) + 28.0;
-            let w = wide(ui, tr("Clear everything"));
-            ui.button(top.cut_right(w), None, tr("Clear everything"), Kind::Quiet, clear);
-            if on == Tab::Stash {
-                let w = wide(ui, tr("Show everything"));
-                ui.button(top.cut_left(w), None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
-            }
-        }
-        if rows == 0 {
-            match on {
-                Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
-                Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
-                Tab::Notes if st.notes_denied => {
-                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
-                    let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
-                    ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
-                }
-                Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
-            }
+        ui.text(&title, bar, 13.0, 600, c.dim);
+        a.cut_top(8.0);
+        if st.notes_denied {
+            ui.empty(rect(a.x, a.y, a.w, NOTES - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+            let b = rect(a.cx() - 80.0, a.y + NOTES - 44.0, 160.0, 32.0);
+            ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
+        } else if st.notes.is_empty() {
+            ui.empty(a.cut_top(NOTES), g::BELL, tr("No notifications"), tr("Enjoy the quiet"));
         } else {
-            ui.out.body = Some((list, rows as f32 * row_height(on)));
+            let list = a.cut_top(NOTES);
+            ui.out.body = Some((list, st.notes.len() as f32 * row_height(Tab::Notes)));
         }
+        a.cut_top(12.0);
     }
     if h.calendar {
         calendar(ui, a);
+    }
+    if !h.notifications && !h.calendar {
+        ui.text(tr("Nothing here yet"), a.cut_top(24.0), 13.0, 400, c.dim);
     }
 }
 
@@ -442,22 +500,32 @@ pub fn body(ui: &mut Ui) {
                 ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
             }
         }
-        Tab::Notes => {
-            for n in &st.notes {
-                let mut r = a.cut_top(h);
-                let hit = rect(r.x, r.y + 2.0, r.w, h - 4.0);
-                ui.spot(hit, &format!("{}: {}. {}", n.app, n.title, n.body), 12.0, Act::NoteOpen(n.id));
-                r.cut_left(8.0);
-                ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
-                r.cut_left(10.0);
-                ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
-                ui.right(&ago(st, n.at), rect(r.right() - 66.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
-                ui.text(&n.title, rect(r.x, r.y + 6.0, r.w - 70.0, 20.0), 13.0, 600, c.text);
-                let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-                ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
-            }
-        }
+        Tab::Notes => notes(ui),
     }
+}
+
+fn notes(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area();
+    let h = row_height(Tab::Notes);
+    for n in &st.notes {
+        let mut r = a.cut_top(h);
+        let hit = rect(r.x, r.y + 2.0, r.w, h - 4.0);
+        ui.spot(hit, &format!("{}: {}. {}", n.app, n.title, n.body), 12.0, Act::NoteOpen(n.id));
+        r.cut_left(8.0);
+        ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
+        r.cut_left(10.0);
+        ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+        ui.right(&ago(st, n.at), rect(r.right() - 66.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
+        ui.text(&n.title, rect(r.x, r.y + 6.0, r.w - 70.0, 20.0), 13.0, 600, c.text);
+        let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
+        ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
+    }
+}
+
+/// Scrolled notification rows of the date and time panel.
+pub fn clock_body(ui: &mut Ui) {
+    notes(ui);
 }
 
 pub(crate) fn calendar(ui: &mut Ui, mut a: Rect) {

@@ -99,11 +99,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
-            What::Home
+            What::Clock
         }
         "notes" => {
             st.tab = Tab::Notes;
-            What::Home
+            What::Clock
         }
         "start" => What::Start,
         "find" => {
