@@ -1,5 +1,19 @@
 # Changes
 
+## 1.1.0
+
+### New
+
+- Native YouTube Music widget powered by the vendored LastWave YT Music engine (`crates/lastwave-{core,os,audio,ytmusic}`): search, cover art, title/artist, play/pause, next/prev, seek, Stop, queue, and synced lyrics.
+- Global `Win+Shift+Y` hotkey (with keyboard-hook fallback) to toggle the Music widget.
+- Launcher commands `music` / `>music` and `m <song>` / `>m <song>` open the Music widget with search results without auto-playing.
+- Expandable `Settings -> Bar -> Music` section with `YT Music Widget` ON/OFF toggle, Visualizer options, and `yt-dlp` / `mpv` status + Install / Recheck controls.
+- Upstream Smooth Desktop `v1.0.5` sync: smooth glass corners, dark-edge flash prevention, ungrouped Start folders, and split status-clock / date-time panel.
+
+### Better
+
+- Enabling `YT Music Widget` cleanly hides the old Home/Pill/Visualizer music UI and stops any legacy `mpv` IPC session; disabling it shuts down the YT engine and restores the legacy music UI.
+
 ## 1.0.10
 
 ### New
