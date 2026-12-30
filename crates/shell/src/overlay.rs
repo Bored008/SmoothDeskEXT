@@ -61,7 +61,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Start | What::Code | What::Clips | What::Shot => Some(Island::Pill),
+        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Music => Some(Island::Pill),
         What::Quick(_) | What::Clock => Some(Island::Status),
         _ => None,
     }

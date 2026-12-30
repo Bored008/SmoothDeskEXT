@@ -258,6 +258,7 @@ pub struct App {
     memory: Memory,
     /// The new version, and whether somebody asked for it.
     release: Option<Release>,
+    pub(crate) yt: Option<crate::music::YtEngine>,
     asked: bool,
     quit: bool,
 }
@@ -368,6 +369,7 @@ impl App {
             pins_were: vec![],
             memory: Memory::default(),
             release: None,
+            yt: None,
             asked: false,
             quit: false,
         };
@@ -615,7 +617,12 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER
+                    | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home || (p.what == What::Music && st.yt_playing)) {
+                        topic::MEDIA
+                    } else {
+                        0
+                    };
             }
             Tick::Stats => {
                 let open = self.top_shown().is_some();
@@ -1352,7 +1359,7 @@ impl App {
                 st.music_installing = on;
                 self.dirty |= topic::ALL;
             }
-            Msg::Yt(_) => {}
+            Msg::Yt(yt_msg) => self.handle_yt(yt_msg),
             Msg::Lyrics(key, lines) => {
                 st.lyrics_key = key;
                 st.lyrics = lines;
@@ -2063,6 +2070,10 @@ impl App {
                 self.refresh_apps();
             }
             What::Clips => self.open_clips(),
+            What::Music => {
+                self.set_field(Some(Field::Music));
+                self.ensure_yt();
+            }
             What::Home | What::Clock => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
@@ -2594,6 +2605,9 @@ impl App {
     fn leave(&mut self) {
         self.screen_time();
         self.save();
+        if let Some(yt) = self.yt.take() {
+            yt.shutdown();
+        }
         jobs::music_stop_quiet();
         audio::stop_listening();
         keys::stop();
@@ -2613,6 +2627,176 @@ impl App {
     /// Whose keyboard it was before a panel took it, or 0.
     pub fn before(&self) -> isize {
         self.before
+    }
+
+    pub(crate) fn ensure_yt(&mut self) -> Option<&crate::music::YtEngine> {
+        if self.yt.is_none() {
+            match crate::music::YtEngine::new(self.link.clone()) {
+                Ok(engine) => self.yt = Some(engine),
+                Err(e) => {
+                    self.st.yt_error = Some(e);
+                    self.dirty |= topic::MEDIA | topic::VIEW;
+                    return None;
+                }
+            }
+        }
+        self.yt.as_ref()
+    }
+
+    pub(crate) fn yt_search(&mut self, query: String) {
+        let q = query.trim().to_string();
+        if q.is_empty() {
+            return;
+        }
+        self.st.yt_tab = MusicTab::Results;
+        self.st.yt_searching = true;
+        self.st.yt_error = None;
+        self.dirty |= topic::MEDIA | topic::VIEW;
+        if let Some(yt) = self.ensure_yt() {
+            yt.search(q);
+        } else {
+            self.st.yt_searching = false;
+        }
+    }
+
+    pub(crate) fn yt_fetch_current_lyrics(&mut self) {
+        let Some(track) = self.st.yt_track.clone() else { return };
+        if self.st.yt_lyrics_uri == track.uri && self.st.yt_lyrics.is_some() {
+            return;
+        }
+        let artist = track.artists.join(", ");
+        if let Some(yt) = self.ensure_yt() {
+            yt.fetch_lyrics(track.uri, track.name, artist, track.album, track.duration_ms);
+        }
+    }
+
+    fn handle_yt(&mut self, msg: crate::music::YtMsg) {
+        use crate::music::YtMsg;
+        use lastwave_core::player::PlayerEvent;
+        match msg {
+            YtMsg::Event(ev) => match ev {
+                PlayerEvent::Loading { position_ms, .. } => {
+                    self.st.yt_loading = true;
+                    self.st.yt_position_ms = position_ms;
+                    self.st.yt_pos_at = Instant::now();
+                    self.st.yt_error = None;
+                    self.dirty |= topic::MEDIA;
+                }
+                PlayerEvent::TrackChanged { track } => {
+                    let uri = track.uri.clone();
+                    let cover_url = track.cover_url_large.clone().or_else(|| track.cover_url.clone());
+                    let new_cover = self.st.yt_cover.as_ref().is_none_or(|(u, _, _)| u != &uri);
+                    self.st.yt_duration_ms = track.duration_ms;
+                    self.st.yt_track = Some(track);
+                    self.st.yt_loading = false;
+                    self.st.yt_error = None;
+                    if new_cover {
+                        self.st.yt_cover = None;
+                        if let Some(url) = cover_url {
+                            if let Some(yt) = &self.yt {
+                                yt.fetch_cover(uri, url);
+                            }
+                        }
+                    }
+                    if self.st.yt_tab == MusicTab::Lyrics {
+                        self.yt_fetch_current_lyrics();
+                    }
+                    self.dirty |= topic::MEDIA | topic::VIEW;
+                }
+                PlayerEvent::Playing { position_ms } => {
+                    self.st.yt_playing = true;
+                    self.st.yt_loading = false;
+                    self.st.yt_position_ms = position_ms;
+                    self.st.yt_pos_at = Instant::now();
+                    self.dirty |= topic::MEDIA;
+                }
+                PlayerEvent::Paused { position_ms } => {
+                    self.st.yt_playing = false;
+                    self.st.yt_loading = false;
+                    self.st.yt_position_ms = position_ms;
+                    self.st.yt_pos_at = Instant::now();
+                    self.dirty |= topic::MEDIA;
+                }
+                PlayerEvent::Stopped => {
+                    self.st.yt_playing = false;
+                    self.st.yt_loading = false;
+                    self.st.yt_track = None;
+                    self.st.yt_cover = None;
+                    self.st.yt_position_ms = 0;
+                    self.st.yt_duration_ms = 0;
+                    self.dirty |= topic::MEDIA;
+                }
+                PlayerEvent::Seeked { position_ms }
+                | PlayerEvent::PositionCorrection { position_ms }
+                | PlayerEvent::PositionChanged { position_ms } => {
+                    self.st.yt_position_ms = position_ms;
+                    self.st.yt_pos_at = Instant::now();
+                    self.dirty |= topic::MEDIA;
+                }
+                PlayerEvent::QueueChanged { next, .. } => {
+                    let uris: Vec<String> = next.into_iter().map(|q| q.uri).collect();
+                    if self.st.yt_queue_uris != uris {
+                        self.st.yt_queue_uris = uris.clone();
+                        if let Some(yt) = &self.yt {
+                            yt.fetch_queue(uris);
+                        }
+                    }
+                }
+                PlayerEvent::Unavailable { .. } => {
+                    self.st.yt_loading = false;
+                    self.st.yt_error = Some("Track unavailable".into());
+                    self.dirty |= topic::MEDIA;
+                }
+                PlayerEvent::Blocked { reason } => {
+                    self.st.yt_loading = false;
+                    self.st.yt_error = Some(reason);
+                    self.dirty |= topic::MEDIA;
+                }
+                _ => {}
+            },
+            YtMsg::Search { tracks, .. } => {
+                self.st.yt_searching = false;
+                match tracks {
+                    Ok(v) => {
+                        self.st.yt_results = v;
+                        self.st.yt_error = None;
+                    }
+                    Err(e) => self.st.yt_error = Some(e),
+                }
+                self.dirty |= topic::MEDIA | topic::VIEW;
+            }
+            YtMsg::QueueTracks { tracks } => {
+                if let Ok(v) = tracks {
+                    self.st.yt_queue = v;
+                    self.dirty |= topic::MEDIA | topic::VIEW;
+                }
+            }
+            YtMsg::Lyrics { uri, lyrics } => {
+                if self.st.yt_track.as_ref().is_some_and(|t| t.uri == uri) {
+                    self.st.yt_lyrics_uri = uri;
+                    match lyrics {
+                        Ok(l) => self.st.yt_lyrics = l,
+                        Err(e) => self.st.yt_error = Some(e),
+                    }
+                    self.dirty |= topic::MEDIA | topic::VIEW;
+                }
+            }
+            YtMsg::Cover { uri, pixels } => {
+                if self.st.yt_track.as_ref().is_some_and(|t| t.uri == uri) {
+                    self.st.yt_cover = pixels.map(|p| {
+                        let tint = smooth_core::color::accent(&p.rgba());
+                        (uri, Bitmap::new(p.w, p.h, p.bgra), tint)
+                    });
+                    self.dirty |= topic::MEDIA;
+                }
+            }
+            YtMsg::Error(e) => {
+                self.st.yt_loading = false;
+                self.st.yt_searching = false;
+                self.st.yt_error = Some(e);
+                self.dirty |= topic::MEDIA | topic::VIEW;
+            }
+        }
     }
 }
 

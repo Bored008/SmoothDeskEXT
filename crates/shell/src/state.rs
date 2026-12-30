@@ -28,6 +28,8 @@ pub enum What {
     Start,
     /// The quick search in the upper part of the screen.
     Find,
+    /// Native YouTube Music widget.
+    Music,
     Code,
     /// What was copied, to choose from.
     Clips,
@@ -116,6 +118,15 @@ pub enum Field {
     /// The search in what was copied.
     Clips,
     Wallhaven,
+    Music,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MusicTab {
+    #[default]
+    Results,
+    Queue,
+    Lyrics,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -258,6 +269,16 @@ pub enum Act {
     MusicStop,
     MusicCheck,
     MusicInstall,
+    YtSearch,
+    YtPlay(String, Option<String>),
+    YtToggle,
+    YtNext,
+    YtPrev,
+    YtStop,
+    YtQueue(String),
+    YtSkipTo(String),
+    YtTab(MusicTab),
+    YtLyrics,
     Ocr,
     CleanTemp,
     TossWindow(isize),
@@ -451,6 +472,21 @@ pub struct State {
     pub lyrics: Vec<crate::jobs::LyricLine>,
     pub music_deps: Option<(bool, bool)>,
     pub music_installing: bool,
+    pub yt_tab: MusicTab,
+    pub yt_results: Vec<lastwave_core::catalog::Track>,
+    pub yt_track: Option<lastwave_core::player::CurrentTrack>,
+    pub yt_cover: Option<(String, Rc<Bitmap>, Option<Color>)>,
+    pub yt_playing: bool,
+    pub yt_position_ms: u32,
+    pub yt_duration_ms: u32,
+    pub yt_pos_at: Instant,
+    pub yt_queue_uris: Vec<String>,
+    pub yt_queue: Vec<lastwave_core::catalog::Track>,
+    pub yt_lyrics: Option<lastwave_core::lyrics::Lyrics>,
+    pub yt_lyrics_uri: String,
+    pub yt_loading: bool,
+    pub yt_searching: bool,
+    pub yt_error: Option<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
 
@@ -586,6 +622,21 @@ impl State {
             lyrics: vec![],
             music_deps: None,
             music_installing: false,
+            yt_tab: MusicTab::Results,
+            yt_results: vec![],
+            yt_track: None,
+            yt_cover: None,
+            yt_playing: false,
+            yt_position_ms: 0,
+            yt_duration_ms: 0,
+            yt_pos_at: Instant::now(),
+            yt_queue_uris: vec![],
+            yt_queue: vec![],
+            yt_lyrics: None,
+            yt_lyrics_uri: String::new(),
+            yt_loading: false,
+            yt_searching: false,
+            yt_error: None,
             recent: vec![],
             timer: None,
             tab: Tab::Stash,
@@ -627,6 +678,15 @@ impl State {
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
+    }
+    pub fn yt_now_ms(&self) -> u32 {
+        if self.yt_playing {
+            let elapsed = self.yt_pos_at.elapsed().as_millis() as u32;
+            let pos = self.yt_position_ms.saturating_add(elapsed);
+            if self.yt_duration_ms > 0 { pos.min(self.yt_duration_ms) } else { pos }
+        } else {
+            self.yt_position_ms
+        }
     }
     /// Which of the listed clips to begin with: the one copied last. Those kept for good stand above
     /// it. In a search the best is always the first.

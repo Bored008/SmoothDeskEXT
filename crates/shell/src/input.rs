@@ -605,7 +605,13 @@ impl App {
                 self.dirty |= topic::SOUND;
             }
             Slide::Seek => {
-                if let Some(t) = &mut self.st.track {
+                if self.panel() == Some(&What::Music) {
+                    if self.st.yt_duration_ms > 0 {
+                        self.st.yt_position_ms = (self.st.yt_duration_ms as f32 * v).round() as u32;
+                        self.st.yt_pos_at = Instant::now();
+                        self.dirty |= topic::MEDIA;
+                    }
+                } else if let Some(t) = &mut self.st.track {
                     (t.position, t.at) = (t.duration * v as f64, Instant::now());
                     self.dirty |= topic::MEDIA;
                 }
@@ -618,7 +624,12 @@ impl App {
     }
     fn slide_end(&mut self, s: &Slide) {
         // A song is moved once, when the finger lifts.
-        if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
+        if matches!(s, Slide::Seek) && self.panel() == Some(&What::Music) {
+            let pos = self.st.yt_position_ms;
+            if let Some(yt) = &self.yt {
+                yt.seek(pos);
+            }
+        } else if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             if t.app == "SmoothMusic" {
                 crate::jobs::music_seek(t.position);
             } else {
@@ -745,6 +756,7 @@ impl App {
         match self.panel()? {
             What::Start if self.st.folder_edit.is_some() => Some(Field::Folder),
             What::Start | What::Find => Some(Field::Search),
+            What::Music => Some(Field::Music),
             What::Clips => Some(Field::Clips),
             _ => None,
         }

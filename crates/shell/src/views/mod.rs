@@ -5,6 +5,7 @@ pub mod clips;
 pub mod find;
 pub mod home;
 pub mod menu;
+pub mod music;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -57,6 +58,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Clock => tr("Date and time").into(),
         What::Start => tr("Start").into(),
         What::Find => tr("Quick search").into(),
+        What::Music => "YouTube Music".into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
@@ -93,6 +95,7 @@ pub fn topics(w: &What) -> u32 {
         What::Clock => NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Find => SEARCH | ICONS | EDIT | VIEW,
+        What::Music => MEDIA | ICONS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
@@ -149,6 +152,7 @@ pub fn key(st: &State, w: &What) -> Key {
         ),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
+        What::Music => ("music".into(), format!("{:?}", st.yt_tab)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), st.folder_view.clone().unwrap_or_default()),
@@ -166,6 +170,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Clock => clock::size(st, ctx),
         What::Start => start::size(st, ctx),
         What::Find => find::size(st, ctx),
+        What::Music => music::size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
@@ -220,6 +225,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Clock => clock::draw(ui),
         What::Start => start::draw(ui),
         What::Find => find::draw(ui),
+        What::Music => music::draw(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),
@@ -252,6 +258,7 @@ pub fn body_in_view(ui: &mut Ui, w: &What, top: f32, bottom: f32) {
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),
+        What::Music => music::body(ui),
         What::Clock => home::clock_body(ui),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),

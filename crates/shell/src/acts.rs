@@ -479,6 +479,71 @@ impl App {
             Act::MusicStop => crate::jobs::music_cmd(&self.link, "stop"),
             Act::MusicCheck => crate::jobs::check_music_deps(&self.link),
             Act::MusicInstall => crate::jobs::install_music_deps(&self.link),
+            Act::YtSearch => self.yt_search(self.st.draft(Field::Music).to_string()),
+            Act::YtPlay(ctx, track) => {
+                self.st.yt_loading = true;
+                self.st.yt_error = None;
+                self.dirty |= topic::MEDIA | topic::VIEW;
+                if let Some(yt) = self.ensure_yt() {
+                    yt.play(ctx, track);
+                }
+            }
+            Act::YtToggle => {
+                let has = self.st.yt_track.is_some();
+                if let Some(yt) = self.ensure_yt() {
+                    yt.toggle(has);
+                }
+            }
+            Act::YtNext => {
+                if let Some(yt) = self.ensure_yt() {
+                    yt.next();
+                }
+            }
+            Act::YtPrev => {
+                if let Some(yt) = self.ensure_yt() {
+                    yt.previous();
+                }
+            }
+            Act::YtStop => {
+                if let Some(yt) = &self.yt {
+                    yt.stop();
+                }
+                self.st.yt_playing = false;
+                self.st.yt_loading = false;
+                self.st.yt_track = None;
+                self.st.yt_cover = None;
+                self.st.yt_position_ms = 0;
+                self.st.yt_duration_ms = 0;
+                self.st.yt_queue_uris.clear();
+                self.st.yt_queue.clear();
+                self.st.yt_lyrics = None;
+                self.st.yt_lyrics_uri.clear();
+                self.dirty |= topic::MEDIA | topic::VIEW;
+            }
+            Act::YtQueue(uri) => {
+                if let Some(yt) = self.ensure_yt() {
+                    yt.add_to_queue(uri);
+                }
+            }
+            Act::YtSkipTo(uri) => {
+                if let Some(yt) = self.ensure_yt() {
+                    yt.skip_to(uri);
+                }
+            }
+            Act::YtTab(tab) => {
+                self.st.yt_tab = tab;
+                if tab == MusicTab::Lyrics {
+                    self.yt_fetch_current_lyrics();
+                }
+                self.dirty |= topic::MEDIA | topic::VIEW;
+            }
+            Act::YtLyrics => {
+                self.st.yt_tab = if self.st.yt_tab == MusicTab::Lyrics { MusicTab::Results } else { MusicTab::Lyrics };
+                if self.st.yt_tab == MusicTab::Lyrics {
+                    self.yt_fetch_current_lyrics();
+                }
+                self.dirty |= topic::MEDIA | topic::VIEW;
+            }
             Act::TossWindow(h) => smooth_platform::wins::toss_next(h),
             Act::ToggleLyrics => {
                 self.st.lyrics_on ^= true;
@@ -780,6 +845,7 @@ impl App {
                 }
             }
             Field::Search | Field::Filter | Field::Clips | Field::Wallhaven => {}
+            Field::Music => self.yt_search(text),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.

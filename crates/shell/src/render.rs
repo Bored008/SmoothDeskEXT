@@ -91,6 +91,33 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
+        "music" => {
+            st.yt_track = Some(lastwave_core::player::CurrentTrack {
+                uri: "ytmusic:track:demo".into(),
+                name: "Midnight City".into(),
+                artists: vec!["M83".into()],
+                artist_uris: vec![],
+                album: "Hurry Up, We're Dreaming".into(),
+                album_uri: None,
+                duration_ms: 243_000,
+                cover_url: None,
+                cover_url_large: None,
+            });
+            st.yt_playing = true;
+            st.yt_position_ms = 64_000;
+            st.yt_duration_ms = 243_000;
+            st.yt_results = vec![lastwave_core::catalog::Track {
+                uri: "ytmusic:track:demo".into(),
+                name: "Midnight City".into(),
+                artists: vec!["M83".into()],
+                artist_uris: vec![],
+                album: "Hurry Up, We're Dreaming".into(),
+                album_uri: String::new(),
+                duration_ms: 243_000,
+                image_url: None,
+            }];
+            What::Music
+        }
         "clock" => What::Clock,
         "home-exact" => {
             (st.timer, st.timer_exact) = (None, true);
