@@ -305,6 +305,7 @@ impl App {
             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
             _ => None,
         };
+        let music_pill = matches!(hit, Some((_, Slot::Bar(Island::Pill), _))) && self.st.pill() == Pill::Media && self.st.track.is_some();
         if self.soft {
             let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.panel().and_then(crate::overlay::panel_owner) == Some(i)));
             match (&windows, self.panel()) {
@@ -314,15 +315,18 @@ impl App {
                     self.cancel(Tick::Unhover);
                     self.after(Tick::Tip, 60);
                 }
+                (_, Some(What::Music)) if music_pill => self.cancel(Tick::Unhover),
                 _ if over_it => self.cancel(Tick::Unhover),
                 _ => self.after(Tick::Unhover, 260),
             }
-            if windows.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
+            if windows.is_none() && !music_pill && spot.as_ref().is_some_and(|s| s.1.is_some()) {
                 self.after(Tick::Tip, rest);
             }
         } else if self.shown.panel.is_none() && matches!(spot, Some((Act::Open(What::Shot), _))) {
             // Long enough for a pointer that only passes by.
             self.after(Tick::Tip, 140);
+        } else if self.shown.panel.is_none() && music_pill {
+            self.after(Tick::Tip, 220);
         } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
             self.after(Tick::Tip, rest);
         }
@@ -352,6 +356,9 @@ impl App {
         }
         if matches!(s.act, Act::Open(What::Shot)) && self.shown.panel.is_none() {
             return self.open_soft(What::Shot, mon, r);
+        }
+        if slot == Slot::Bar(Island::Pill) && self.st.pill() == Pill::Media && self.st.track.is_some() && (self.soft || self.shown.panel.is_none()) {
+            return self.open_soft(What::Music, mon, r);
         }
         if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
             if self.soft {
