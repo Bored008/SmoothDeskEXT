@@ -270,6 +270,7 @@ pub enum Act {
     MusicCheck,
     MusicInstall,
     YtSearch,
+    YtOpenSearch(String),
     YtPlay(String, Option<String>),
     YtToggle,
     YtNext,

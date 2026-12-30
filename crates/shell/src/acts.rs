@@ -480,6 +480,11 @@ impl App {
             Act::MusicCheck => crate::jobs::check_music_deps(&self.link),
             Act::MusicInstall => crate::jobs::install_music_deps(&self.link),
             Act::YtSearch => self.yt_search(self.st.draft(Field::Music).to_string()),
+            Act::YtOpenSearch(q) => {
+                self.open(What::Music, None, None);
+                self.st.drafts.insert(Field::Music, TextBox::new(&q));
+                self.yt_search(q);
+            }
             Act::YtPlay(ctx, track) => {
                 self.st.yt_loading = true;
                 self.st.yt_error = None;
