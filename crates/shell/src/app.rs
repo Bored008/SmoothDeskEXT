@@ -68,6 +68,7 @@ pub enum Tick {
     Files,
     Towns,
     Wallhaven,
+    Spin,
     Rescan,
     Weather,
     Calendars,
@@ -540,13 +541,13 @@ impl App {
             self.cancel(Tick::Stats);
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        let music = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Music);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing {
+        } else if music && playing {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -586,7 +587,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Music) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let open = self.top_shown().is_some();
@@ -693,6 +694,19 @@ impl App {
                 };
                 let _ = self.to.net.send(cmd);
                 self.after(Tick::Rescan, 10_000);
+            }
+            Tick::Spin => {
+                let min_active = self.st.wifi_spin_until.is_some_and(|t| Instant::now() < t);
+                let spinning = self.st.net.scanning || min_active;
+                if !spinning || self.panel() != Some(&What::Quick(Quick::Wifi)) {
+                    self.st.wifi_spin = 0.0;
+                    self.st.wifi_spin_until = None;
+                    self.dirty |= topic::NET;
+                    return;
+                }
+                self.st.wifi_spin = (self.st.wifi_spin + 12.0) % 360.0;
+                self.dirty |= topic::NET;
+                self.after(Tick::Spin, 33);
             }
             Tick::Weather => {
                 if let Some(t) = &self.st.cfg.weather.town {
@@ -1020,6 +1034,9 @@ impl App {
                         st.track = None;
                         st.cover = None;
                         self.tune();
+                        if self.st.track.is_none() && self.panel() == Some(&What::Music) {
+                            self.close(false);
+                        }
                         self.dirty |= topic::MEDIA;
                     }
                 }
@@ -1055,8 +1072,17 @@ impl App {
             }
             Msg::Net(n) => {
                 if st.net != n {
+                    let was = st.net.scanning;
+                    let scanning = n.scanning;
                     st.net = n;
                     self.dirty |= topic::NET;
+                    if scanning && !was && self.panel() == Some(&What::Quick(Quick::Wifi)) {
+                        self.after(Tick::Spin, 33);
+                    } else if !scanning && was && self.st.wifi_spin_until.is_none_or(|t| Instant::now() >= t) {
+                        self.cancel(Tick::Spin);
+                        self.st.wifi_spin = 0.0;
+                        self.st.wifi_spin_until = None;
+                    }
                 }
             }
             Msg::Screens(v) => {
@@ -1345,6 +1371,9 @@ impl App {
             None => st.cover = None,
         }
         st.track = t;
+        if st.track.is_none() && self.panel() == Some(&What::Music) {
+            self.close(false);
+        }
         self.dirty |= topic::MEDIA;
     }
 
@@ -1856,7 +1885,8 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
-            What::Weather | What::Quick(_) => Island::Status,
+            What::Weather | What::Home | What::Quick(_) => Island::Status,
+            What::Music => Island::Pill,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
@@ -1968,6 +1998,9 @@ impl App {
                     Quick::Wifi | Quick::Bluetooth => {
                         self.forget_password();
                         self.after(Tick::Rescan, 0);
+                        if matches!(q, Quick::Wifi) && self.st.net.scanning {
+                            self.after(Tick::Spin, 33);
+                        }
                     }
                     Quick::Main => {
                         let _ = self.to.net.send(net::Cmd::Refresh);

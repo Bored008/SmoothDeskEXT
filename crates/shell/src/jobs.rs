@@ -655,6 +655,8 @@ pub fn music_play(link: &Link, query: String) {
             can_next: false,
             can_prev: false,
             can_seek: false,
+            can_shuffle: false,
+            shuffling: false,
             sources: 1,
         })));
         let search_arg = if q.starts_with("http://") || q.starts_with("https://") {
@@ -719,6 +721,8 @@ pub fn music_play(link: &Link, query: String) {
                 can_next: false,
                 can_prev: false,
                 can_seek: duration > 0.0,
+                can_shuffle: false,
+                shuffling: false,
                 sources: 1,
             })));
         } else {

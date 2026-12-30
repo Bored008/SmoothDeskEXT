@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    Music,
     Start,
     /// The quick search in the upper part of the screen.
     Find,
@@ -433,6 +434,8 @@ pub struct State {
     pub wall_loading: bool,
     pub wall_more: bool,
     pub lyrics_on: bool,
+    pub wifi_spin: f32,
+    pub wifi_spin_until: Option<Instant>,
     pub lyrics_key: String,
     pub lyrics: Vec<crate::jobs::LyricLine>,
     pub music_deps: Option<(bool, bool)>,
@@ -537,6 +540,8 @@ impl State {
             wall_loading: false,
             wall_more: true,
             lyrics_on: false,
+            wifi_spin: 0.0,
+            wifi_spin_until: None,
             lyrics_key: String::new(),
             lyrics: vec![],
             music_deps: None,

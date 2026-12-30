@@ -157,6 +157,11 @@ impl App {
                         (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);
                         self.dirty |= topic::MEDIA;
                     }
+                } else if c == media::Cmd::Shuffle {
+                    if let Some(t) = &mut self.st.track {
+                        t.shuffling = !t.shuffling;
+                        self.dirty |= topic::MEDIA;
+                    }
                 }
                 let _ = self.to.media.send(c);
             }
@@ -306,7 +311,13 @@ impl App {
                 }
                 self.dirty |= topic::NET;
             }
-            Act::RefreshWifi => self.after(Tick::Rescan, 0),
+            Act::RefreshWifi => {
+                self.st.wifi_spin = 0.0;
+                self.st.wifi_spin_until = Some(Instant::now() + std::time::Duration::from_millis(1000));
+                self.dirty |= topic::NET;
+                self.after(Tick::Rescan, 0);
+                self.after(Tick::Spin, 16);
+            }
             Act::Bluetooth(on) => {
                 self.st.net.bluetooth = Some(on);
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));
