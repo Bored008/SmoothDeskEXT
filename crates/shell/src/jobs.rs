@@ -75,6 +75,7 @@ pub enum Msg {
     MusicPaused,
     MusicDeps(bool, bool),
     MusicInstalling(bool),
+    Yt(crate::music::YtMsg),
     Say(String, String),
     /// Windows shows another picture than before.
     OtherWallpaper,
@@ -552,13 +553,13 @@ fn find_bin(names: &[&str], extra: &[String]) -> Option<String> {
     None
 }
 
-fn locate_ytdlp() -> Option<String> {
+pub(crate) fn locate_ytdlp() -> Option<String> {
     let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
     let extra = [format!(r"{local}\Microsoft\WinGet\Links\yt-dlp.exe")];
     find_bin(&["yt-dlp.exe", "yt-dlp"], &extra)
 }
 
-fn locate_mpv() -> Option<String> {
+pub(crate) fn locate_mpv() -> Option<String> {
     let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
     let extra = [
         r"C:\Program Files\MPV Player\mpv.exe".to_string(),

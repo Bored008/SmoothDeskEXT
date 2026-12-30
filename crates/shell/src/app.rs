@@ -1352,6 +1352,7 @@ impl App {
                 st.music_installing = on;
                 self.dirty |= topic::ALL;
             }
+            Msg::Yt(_) => {}
             Msg::Lyrics(key, lines) => {
                 st.lyrics_key = key;
                 st.lyrics = lines;

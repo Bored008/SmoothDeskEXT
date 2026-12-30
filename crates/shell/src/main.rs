@@ -12,6 +12,7 @@ mod instead;
 mod intercept;
 mod jobs;
 mod layout;
+mod music;
 mod overlay;
 mod parts;
 mod permanent;

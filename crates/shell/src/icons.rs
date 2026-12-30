@@ -29,6 +29,10 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
         let bytes = smooth_platform::web::fetch(url, 2 << 20, |_| {}).ok()?;
         return image::decode(&bytes, 280).ok();
     }
+    if let Some(url) = key.strip_prefix("yt:") {
+        let bytes = smooth_platform::web::fetch(url, 2 << 20, |_| {}).ok()?;
+        return image::decode(&bytes, 160).ok();
+    }
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();
     }
