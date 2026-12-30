@@ -9,6 +9,7 @@ use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
+const MUSIC_W: f32 = 420.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
 
@@ -38,14 +39,27 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
+pub fn music_size(st: &State) -> (f32, f32) {
+    let h = 120.0 + if st.lyrics_on { 58.0 } else { 0.0 } + 24.0;
+    (MUSIC_W, h)
+}
+
+pub fn music(ui: &mut Ui) {
+    let st = ui.st;
+    let mut a = ui.p.area().inset(12.0, 12.0);
+    if st.track.is_some() {
+        media(ui, a.cut_top(120.0));
+        if st.lyrics_on {
+            a.cut_top(6.0);
+            lyrics_strip(ui, a.cut_top(52.0));
+        }
+    }
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
-    let has_media = h.media && st.track.is_some();
     let has_below = h.timer || tab(st).is_some() || h.calendar;
-    if has_media {
-        y += 120.0 + if st.lyrics_on { 58.0 } else { 0.0 } + if has_below { 10.0 } else { PAD };
-    }
     if h.timer {
         y += timer_height(st) + 10.0;
     }
@@ -55,7 +69,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if h.calendar {
         y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
     }
-    if !has_media && !has_below {
+    if !has_below {
         y += PAD;
     }
     (W, y.min(ctx.h - 24.0))
@@ -79,14 +93,6 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), rect(head.x, head.y + 4.0, head.w, 24.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 29.0, head.w, 17.0), 12.5, 400, c.dim);
 
-    if h.media && st.track.is_some() {
-        media(ui, a.cut_top(120.0));
-        if st.lyrics_on {
-            a.cut_top(6.0);
-            lyrics_strip(ui, a.cut_top(52.0));
-        }
-        a.cut_top(10.0);
-    }
     if h.timer {
         timer(ui, a.cut_top(timer_height(st)));
         a.cut_top(10.0);
@@ -193,6 +199,13 @@ fn media(ui: &mut Ui, r: Rect) {
     let lb = top.cut_right(56.0);
     ui.button(rect(lb.x, top.cy() - 13.0, 56.0, 26.0), None, "Lyrics", if st.lyrics_on { Kind::Primary } else { Kind::Normal }, Act::ToggleLyrics);
     top.cut_right(6.0);
+    if t.can_shuffle {
+        let sb = top.cut_right(28.0);
+        let sr = rect(sb.x, sb.cy() - 14.0, 28.0, 28.0);
+        ui.sign(g::SHUFFLE, sr, 14.0, if t.shuffling { tint } else { c.dim });
+        ui.spot(sr, "Shuffle", 14.0, Act::Media(smooth_platform::media::Cmd::Shuffle));
+        top.cut_right(2.0);
+    }
     if t.sources > 1 {
         let b = top.cut_right(30.0);
         ui.icon_button(rect(b.x, b.cy() - 14.0, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));

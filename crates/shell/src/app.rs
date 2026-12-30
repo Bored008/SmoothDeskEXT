@@ -68,6 +68,7 @@ pub enum Tick {
     Files,
     Towns,
     Wallhaven,
+    Spin,
     Rescan,
     Weather,
     Calendars,
@@ -694,6 +695,16 @@ impl App {
                 let _ = self.to.net.send(cmd);
                 self.after(Tick::Rescan, 10_000);
             }
+            Tick::Spin => {
+                if !self.st.net.scanning || self.panel() != Some(&What::Quick(Quick::Wifi)) {
+                    self.st.wifi_spin = 0.0;
+                    self.dirty |= topic::NET;
+                    return;
+                }
+                self.st.wifi_spin = (self.st.wifi_spin + 12.0) % 360.0;
+                self.dirty |= topic::NET;
+                self.after(Tick::Spin, 33);
+            }
             Tick::Weather => {
                 if let Some(t) = &self.st.cfg.weather.town {
                     jobs::weather(&self.link, t);
@@ -1055,8 +1066,16 @@ impl App {
             }
             Msg::Net(n) => {
                 if st.net != n {
+                    let was = st.net.scanning;
+                    let scanning = n.scanning;
                     st.net = n;
                     self.dirty |= topic::NET;
+                    if scanning && !was && self.panel() == Some(&What::Quick(Quick::Wifi)) {
+                        self.after(Tick::Spin, 33);
+                    } else if !scanning && was {
+                        self.cancel(Tick::Spin);
+                        self.st.wifi_spin = 0.0;
+                    }
                 }
             }
             Msg::Screens(v) => {
@@ -1856,7 +1875,8 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
-            What::Weather | What::Quick(_) => Island::Status,
+            What::Weather | What::Home | What::Quick(_) => Island::Status,
+            What::Music => Island::Pill,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,

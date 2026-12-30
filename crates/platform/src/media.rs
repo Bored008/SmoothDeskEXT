@@ -26,6 +26,8 @@ pub struct Track {
     pub can_next: bool,
     pub can_prev: bool,
     pub can_seek: bool,
+    pub can_shuffle: bool,
+    pub shuffling: bool,
     /// How many apps offer something to play.
     pub sources: usize,
 }
@@ -46,8 +48,8 @@ impl PartialEq for Track {
             (a, b) => a.is_none() && b.is_none(),
         };
         same_cover
-            && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.sources)
-                == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek, o.sources)
+            && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.can_shuffle, self.shuffling, self.sources)
+                == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek, o.can_shuffle, o.shuffling, o.sources)
             && (self.now() - o.now()).abs() < 1.5
     }
 }
@@ -63,6 +65,7 @@ pub enum Cmd {
     Toggle,
     Next,
     Prev,
+    Shuffle,
     Seek(f64),
     /// Follow the next app that has something to play.
     Other,
@@ -219,6 +222,8 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
         can_next: c.IsNextEnabled()?,
         can_prev: c.IsPreviousEnabled()?,
         can_seek: c.IsPlaybackPositionEnabled()? && end > 0.0,
+        can_shuffle: c.IsShuffleEnabled().unwrap_or(false),
+        shuffling: i.IsShuffleActive().and_then(|v| v.Value()).unwrap_or(false),
         sources,
     })
 }
@@ -290,6 +295,10 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     Cmd::Toggle => s.TryTogglePlayPauseAsync().map(|_| ()),
                     Cmd::Next => s.TrySkipNextAsync().map(|_| ()),
                     Cmd::Prev => s.TrySkipPreviousAsync().map(|_| ()),
+                    Cmd::Shuffle => {
+                        let on = s.GetPlaybackInfo().and_then(|i| i.IsShuffleActive()).and_then(|v| v.Value()).unwrap_or(false);
+                        s.TryChangeShuffleActiveAsync(!on).map(|_| ())
+                    }
                     Cmd::Seek(t) => s.TryChangePlaybackPositionAsync((t * TICKS) as i64).map(|_| ()),
                     _ => Ok(()),
                 };

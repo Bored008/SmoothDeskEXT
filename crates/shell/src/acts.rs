@@ -157,6 +157,11 @@ impl App {
                         (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);
                         self.dirty |= topic::MEDIA;
                     }
+                } else if c == media::Cmd::Shuffle {
+                    if let Some(t) = &mut self.st.track {
+                        t.shuffling = !t.shuffling;
+                        self.dirty |= topic::MEDIA;
+                    }
                 }
                 let _ = self.to.media.send(c);
             }
