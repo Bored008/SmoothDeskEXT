@@ -696,8 +696,11 @@ impl App {
                 self.after(Tick::Rescan, 10_000);
             }
             Tick::Spin => {
-                if !self.st.net.scanning || self.panel() != Some(&What::Quick(Quick::Wifi)) {
+                let min_active = self.st.wifi_spin_until.is_some_and(|t| Instant::now() < t);
+                let spinning = self.st.net.scanning || min_active;
+                if !spinning || self.panel() != Some(&What::Quick(Quick::Wifi)) {
                     self.st.wifi_spin = 0.0;
+                    self.st.wifi_spin_until = None;
                     self.dirty |= topic::NET;
                     return;
                 }
@@ -1075,9 +1078,10 @@ impl App {
                     self.dirty |= topic::NET;
                     if scanning && !was && self.panel() == Some(&What::Quick(Quick::Wifi)) {
                         self.after(Tick::Spin, 33);
-                    } else if !scanning && was {
+                    } else if !scanning && was && self.st.wifi_spin_until.is_none_or(|t| Instant::now() >= t) {
                         self.cancel(Tick::Spin);
                         self.st.wifi_spin = 0.0;
+                        self.st.wifi_spin_until = None;
                     }
                 }
             }
