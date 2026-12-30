@@ -623,7 +623,7 @@ pub fn install_music_deps(link: &Link) {
         link.send(Msg::MusicDeps(yt, mpv));
         link.send(Msg::MusicInstalling(false));
         let msg = if yt && mpv {
-            "Setup complete! Type \"m <song>\" in Alt+Space to stream".into()
+            "Setup complete! Press Win+Shift+Y or type \"m <song>\" in Alt+Space".into()
         } else {
             format!("Install incomplete ({}) — try winget manually or restart", failed.join(", "))
         };
@@ -642,7 +642,7 @@ pub fn music_play(link: &Link, query: String) {
         }
         let (Some(yt), Some(mpv)) = (locate_ytdlp(), locate_mpv()) else {
             link.send(Msg::MusicDeps(locate_ytdlp().is_some(), locate_mpv().is_some()));
-            link.send(Msg::Say("Music Bridge".into(), "Install yt-dlp & mpv in Settings -> Home panel".into()));
+            link.send(Msg::Say("Music Bridge".into(), "Install yt-dlp & mpv in Settings -> Bar -> Music (or Home panel)".into()));
             return;
         };
         if mpv_ipc("{ \"command\": [\"quit\"] }\n") {
