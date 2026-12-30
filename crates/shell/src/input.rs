@@ -1183,6 +1183,7 @@ impl App {
             Key::Search => toggle(self, What::Start, false),
             Key::Find => toggle(self, What::Find, false),
             Key::Wall => toggle(self, What::Widget(smooth_core::config::Island::Wallpaper), false),
+            Key::MusicWidget => toggle(self, What::Music, false),
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),

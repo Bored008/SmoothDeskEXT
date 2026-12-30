@@ -1605,8 +1605,14 @@ impl App {
         if !on {
             crate::win::hotkey_wall(self.host, false);
         }
+        // Win+Shift+Y: the native hotkey when free, the keyboard hook otherwise.
+        let native_music = on && crate::win::hotkey_music(self.host, true);
+        if !on {
+            crate::win::hotkey_music(self.host, false);
+        }
         keys::FIND.store(on && g.find_key && !native_find, Relaxed);
         keys::WALL.store(on && !native_wall, Relaxed);
+        keys::MUSIC_WIDGET.store(on && !native_music, Relaxed);
         // The permanent list handles WM_CONTEXTMENU and Space itself.
         let explorer_desk = on && g.own_desktop && !self.st.permanent.active;
         keys::DESK.store(explorer_desk && !self.game, Relaxed);
@@ -1615,7 +1621,7 @@ impl App {
             // Refresh Windows' live desktop layout while Explorer still owns the desktop.
             util::thread("win-layout", || { rust_explorer::capture_windows_layout(); });
         }
-        if snip || win_only || alt_tab || on && (win || g.media_keys || clips || g.own_files || g.own_tasks || g.own_desktop || (g.find_key && !native_find) || !native_wall || g.settings_key != 0) {
+        if snip || win_only || alt_tab || on && (win || g.media_keys || clips || g.own_files || g.own_tasks || g.own_desktop || (g.find_key && !native_find) || !native_wall || !native_music || g.settings_key != 0) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();

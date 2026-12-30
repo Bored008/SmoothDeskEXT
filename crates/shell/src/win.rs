@@ -329,6 +329,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             WM_HOTKEY if w.0 == HOTKEY_FIND as usize => push(Ev::Above(smooth_platform::keys::Key::Find)),
             WM_HOTKEY if w.0 == HOTKEY_WALL as usize => push(Ev::Above(smooth_platform::keys::Key::Wall)),
+            WM_HOTKEY if w.0 == HOTKEY_MUSIC as usize => push(Ev::Above(smooth_platform::keys::Key::MusicWidget)),
             _ => return DefWindowProcW(h, m, w, l),
         }
         LRESULT(0)
@@ -448,6 +449,7 @@ fn home() -> HSTRING {
 /// The window that hears about the system. Never shown.
 pub const HOTKEY_FIND: i32 = 1;
 pub const HOTKEY_WALL: i32 = 2;
+pub const HOTKEY_MUSIC: i32 = 3;
 
 /// Register or unregister the native `Alt+Space` hotkey on the host window.
 pub fn hotkey_find(host: isize, on: bool) -> bool {
@@ -472,6 +474,20 @@ pub fn hotkey_wall(host: isize, on: bool) -> bool {
             RegisterHotKey(Some(hwnd), HOTKEY_WALL, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, b'W' as u32).is_ok()
         } else {
             let _ = UnregisterHotKey(Some(hwnd), HOTKEY_WALL);
+            false
+        }
+    }
+}
+
+/// Register or unregister the native `Win+Shift+Y` hotkey for the YouTube Music widget.
+pub fn hotkey_music(host: isize, on: bool) -> bool {
+    unsafe {
+        let hwnd = HWND(host as _);
+        if on {
+            let _ = UnregisterHotKey(Some(hwnd), HOTKEY_MUSIC);
+            RegisterHotKey(Some(hwnd), HOTKEY_MUSIC, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, b'Y' as u32).is_ok()
+        } else {
+            let _ = UnregisterHotKey(Some(hwnd), HOTKEY_MUSIC);
             false
         }
     }

@@ -26,6 +26,8 @@ pub enum Key {
     Find,
     /// Win+Shift+W: the wallpaper panel.
     Wall,
+    /// Win+Shift+Y: the music widget.
+    MusicWidget,
     /// Win+V: what was copied.
     Clips,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
@@ -76,6 +78,8 @@ pub static TASKS: AtomicBool = AtomicBool::new(false);
 pub static FIND: AtomicBool = AtomicBool::new(false);
 /// Win+Shift+W answers the keyboard hook when the native hotkey is taken.
 pub static WALL: AtomicBool = AtomicBool::new(false);
+/// Win+Shift+Y answers the keyboard hook when the native hotkey is taken.
+pub static MUSIC_WIDGET: AtomicBool = AtomicBool::new(false);
 /// Our menu on the desktop, and our copying.
 pub static DESK: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
@@ -160,6 +164,7 @@ struct On {
     tasks: bool,
     find: bool,
     wall: bool,
+    music_widget: bool,
     switching: bool,
     /// Windows refuses the keys we would slip in. Some games see to that, even while they are minimised. Then the only
     /// way to keep its Start menu closed is not to tell it about Win at all.
@@ -345,6 +350,11 @@ impl Machine {
             self.kept = true;
             return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::Wall) };
         }
+        // Win+Shift+Y for the music widget, when the native hotkey was not available.
+        if on.music_widget && self.win && self.shift && !self.alt && vk == 0x59 && !(self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) {
+            self.kept = true;
+            return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::MusicWidget) };
+        }
         if self.win {
             let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
             if !self.alt && ctrl && !self.shift && vk == 0x56 && on.win {
@@ -442,6 +452,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     tasks: TASKS.load(Relaxed),
                     find: FIND.load(Relaxed),
                     wall: WALL.load(Relaxed),
+                    music_widget: MUSIC_WIDGET.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     // Tried out before it matters: once Windows has seen Win it is too late.
                     deaf: down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key(),
@@ -500,7 +511,7 @@ fn window(h: isize) -> HWND {
 fn share(on: bool) {
     let h = HOST.load(Relaxed);
     if h != 0 {
-        let bits: usize = if on { ((SETTINGS_KEY.load(Relaxed) as usize & 3) << 10) | ((WALL.load(Relaxed) as usize) << 12) | [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &TASKS, &SMOOTH_SNIP].iter().enumerate().map(|(i, b)| (b.load(Relaxed) as usize) << i).sum::<usize>() } else { 0usize };
+        let bits: usize = if on { ((SETTINGS_KEY.load(Relaxed) as usize & 3) << 10) | ((WALL.load(Relaxed) as usize) << 12) | ((MUSIC_WIDGET.load(Relaxed) as usize) << 13) | [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &TASKS, &SMOOTH_SNIP].iter().enumerate().map(|(i, b)| (b.load(Relaxed) as usize) << i).sum::<usize>() } else { 0usize };
         unsafe {
             let _ = SetPropW(window(h), NOTE, Some(HANDLE(bits as _)));
         }
@@ -529,6 +540,7 @@ fn ours_to_answer() -> bool {
             let bits = GetPropW(window(host), NOTE).0 as usize;
             SETTINGS_KEY.store(((bits >> 10) & 3) as u32, Relaxed);
             WALL.store((bits >> 12) & 1 != 0, Relaxed);
+            MUSIC_WIDGET.store((bits >> 13) & 1 != 0, Relaxed);
             for (i, b) in [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &TASKS, &SMOOTH_SNIP].iter().enumerate() {
                 b.store(bits >> i & 1 != 0, Relaxed);
             }
@@ -584,6 +596,7 @@ impl Key {
             Key::Wall => (20, 0),
             Key::SwitchOpen(back) => (19, back as isize),
             Key::Settings => (21, 0),
+            Key::MusicWidget => (22, 0),
             Key::Native(k, shift) => (15, (k as isize) << 1 | shift as isize),
         }
     }
@@ -610,6 +623,7 @@ impl Key {
             18 => Key::Find,
             19 => Key::SwitchOpen(b != 0),
             20 => Key::Wall,
+            22 => Key::MusicWidget,
             _ => return None,
         })
     }
@@ -817,7 +831,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, files: false, tasks: false, find: false, wall: false, switching: false, deaf: false };
+    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, files: false, tasks: false, find: false, wall: false, music_widget: false, switching: false, deaf: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -871,7 +885,7 @@ mod tests {
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {
-        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, files: false, tasks: false, find: false, wall: false, switching: false, deaf: false };
+        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, files: false, tasks: false, find: false, wall: false, music_widget: false, switching: false, deaf: false };
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
@@ -1204,6 +1218,22 @@ mod tests {
         // Switched off, it stays with Windows.
         assert!(run(&mut Machine::default(), &ALL, &keys).iter().all(|v| *v == Verdict::default()));
         assert_eq!(Key::unpack(Key::Wall.pack().0, 0), Some(Key::Wall));
+    }
+
+    #[test]
+    fn win_shift_y_opens_the_music_widget() {
+        const Y: u16 = 0x59;
+        let on = On { music_widget: true, ..ALL };
+        let keys = [(LWIN, true), (VK_LSHIFT.0, true), (Y, true), (Y, true), (Y, false), (VK_LSHIFT.0, false), (LWIN, false)];
+        let v = run(&mut Machine::default(), &on, &keys);
+        assert_eq!(v[2], Verdict { swallow: true, mask: true, key: Some(Key::MusicWidget) });
+        assert_eq!((v[3].key, v[3].swallow, v[4].swallow), (None, true, true), "held down it opens once");
+        assert_eq!(v[6].key, None, "letting go of Win does not open Start");
+        assert!(run(&mut Machine::default(), &on, &[(LWIN, true), (Y, true)]).iter().all(|v| v.key != Some(Key::MusicWidget)));
+        assert!(run(&mut Machine::default(), &on, &[(LWIN, true), (VK_LCONTROL.0, true), (VK_LSHIFT.0, true), (Y, true)]).iter().all(|v| v.key != Some(Key::MusicWidget)));
+        assert!(run(&mut Machine::default(), &on, &[(LWIN, true), (ALT, true), (VK_LSHIFT.0, true), (Y, true)]).iter().all(|v| v.key != Some(Key::MusicWidget)));
+        assert!(run(&mut Machine::default(), &ALL, &keys).iter().all(|v| *v == Verdict::default()));
+        assert_eq!(Key::unpack(Key::MusicWidget.pack().0, 0), Some(Key::MusicWidget));
     }
 
     #[test]
